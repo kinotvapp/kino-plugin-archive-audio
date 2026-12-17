@@ -437,3 +437,24 @@ test("final review: immersive top spacer follows the real inset; the tag, toast,
   const p = await t.send("playSong", { arg: "fav:0", state: state({}) });
   assert.equal(p.answer.go.play.kind, "podcast");
 });
+
+test("the home invites once, on a phone, to add Archive Music to the home screen", async () => {
+  const t = await setup({ reply: GOOD });
+  const opened = await t.send("open");
+  const st = () => state(opened.answer.state);
+  const card = async (over = {}) => find((await t.draw({ state: st(), ...over })).tree, (n) => n.key === "home-pin").length;
+  assert.equal(await card(), 1);
+  assert.equal(await card(TVCTX), 0, "never on a TV");
+  const no = await t.send("pinNo", { state: st() });
+  assert.deepEqual(no.dropped, []);
+  assert.ok(!no.answer.go, "no shortcut");
+  assert.ok(no.answer.state);
+  assert.equal(await card(), 0);
+  const t2 = await setup({ reply: GOOD });
+  const o2 = await t2.send("open");
+  const yes = await t2.send("pinYes", { state: state(o2.answer.state) });
+  assert.deepEqual(yes.dropped, []);
+  assert.equal(yes.answer.go.addShortcut, true);
+  assert.ok(yes.answer.state);
+  assert.equal(find((await t2.draw({ state: state(o2.answer.state) })).tree, (n) => n.key === "home-pin").length, 0);
+});

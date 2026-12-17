@@ -1319,6 +1319,10 @@ async function handleEvent(ev) {
         { ...tw("Radio de esta canción", "Radio from this song", "label"), icon: "bolt", onTap: press("songRadio", song.ref) },
       ] } };
     }
+    case "pinYes":
+    case "pinNo":
+      safeSet(PIN_KEY, 1);
+      return e.name === "pinYes" ? { state: { pinRev: 1 }, go: { addShortcut: true } } : { state: { pinRev: 1 } };
     case "fav":
     case "unfav": {
       const song = songIn(state, e.arg);
@@ -1457,6 +1461,22 @@ function aiNodes(ai, L) {
   ];
 }
 
+const PIN_KEY = "pin1";
+// Once, on a phone: invite the person to pin Archive Music to Android's home screen (go.addShortcut; the launcher confirms).
+const askPin = (L) => { if (L.tv) return false; try { return !kino.storage.get(PIN_KEY); } catch { return false; } };
+// flat on purpose (a Column, no Card): Kino's node depth is limited
+const pinInvite = () => ({ type: "Column", key: "home-pin", background: "surfaceVariant", radius: "large", padding: 16, gap: 12, children: [
+  { type: "Row", key: "home-pin-r", crossAxisAlignment: "center", gap: 12, children: [
+    { type: "CircleAvatar", key: "home-pin-av", icon: "music", radius: 20, labelText: "Archive Music" },
+    { type: "Text", key: "home-pin-h", style: "p", bold: true, flex: 1, ...tw("Agrega Archive Music a tu pantalla de inicio", "Add Archive Music to your home screen") },
+  ] },
+  { type: "Text", key: "home-pin-s", style: "caption", color: "muted", ...tw("Ábrela de un toque, sin buscarla en Kino.", "Open it with one tap, without looking for it in Kino.") },
+  { type: "Row", key: "home-pin-b", fill: true, justify: "end", gap: 8, children: [
+    { type: "TextButton", key: "home-pin-no", ...tw("Ahora no", "Not now", "labelText"), onPressed: { event: "pinNo" } },
+    { type: "ElevatedButton", key: "home-pin-yes", icon: "add", ...tw("Agregar", "Add", "labelText"), onPressed: { event: "pinYes" } },
+  ] },
+] });
+
 function homeNodes(state, L) {
   const { home, results, ai } = state;
   if (results || ai) return [
@@ -1471,6 +1491,7 @@ function homeNodes(state, L) {
   const ids = stationsAvailable();
   return [
     ...(home.radio ? [radioNode(home.radio)] : []),
+    ...(askPin(L) ? [pinInvite()] : []),
     ...(ids.length ? [heading("stationsTitle", "Estaciones", "Stations"), { type: "SingleChildScrollView", key: "stationsRow", direction: "horizontal", gap: 12, children: ids.map((id) => stationTile(id, L)) }] : []),
     ...(home.songs.length ? [heading("forYouTitle", "Canciones para ti", "Songs for you"), ...songRows("home", home.songs, L)] : []),
   ];

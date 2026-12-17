@@ -75,8 +75,8 @@ test("open builds the home without touching ClaudIA, and draws it in es and en",
   }
   const es = await t.draw({ state: state(opened.answer.state) });
   const en = await t.draw({ lang: "en", state: state(opened.answer.state) });
-  for (const w of [/¿Qué quieres escuchar\?/, /TU RADIO/, /Estaciones/, /Canciones para ti/, /Audiolibros/, /Mi música/, /Inicio/]) assert.ok(has(es.tree, w), String(w));
-  for (const w of [/What do you want to listen to\?/, /YOUR RADIO/, /Stations/, /Songs for you/, /Audiobooks/, /My music/, /Home/]) assert.ok(has(en.tree, w), String(w));
+  for (const w of [/¿Qué quieres escuchar\?/, /RADIO DEL DÍA/, /Estaciones/, /Canciones para ti/, /Audiolibros/, /Mi música/, /Inicio/]) assert.ok(has(es.tree, w), String(w));
+  for (const w of [/What do you want to listen to\?/, /RADIO OF THE DAY/, /Stations/, /Songs for you/, /Audiobooks/, /My music/, /Home/]) assert.ok(has(en.tree, w), String(w));
   assert.ok(find(es.tree, (n) => n.type === "textInput" || n.type === "textfield" || n.key === "q").length >= 1, "the search field");
 });
 
@@ -377,4 +377,63 @@ test("unfav and fav answer a state patch so the screen is drawn again", async ()
   const found = await t.send("search", { arg: "Caruso" });
   const fav = await t.send("fav", { arg: found.answer.state.results.songs[0].ref, state: state(found.answer.state) });
   assert.ok(fav.answer.state && fav.answer.toast);
+});
+
+test("final review: ask sends no listening history to the AI", async () => {
+  const t = await setup({ reply: GOOD });
+  t.kino.storage.set("hist1", JSON.stringify([{ ref: "track:x/y.mp3", title: "SecretSong", artist: "SecretBand" }]));
+  await t.send("ask", { state: state({ inputs: { q: "tangos" } }) });
+  assert.ok(!JSON.stringify(t.seen[0].arg).includes("SecretSong"));
+  assert.ok(!JSON.stringify(t.seen[0].arg).includes("Recently played"));
+});
+
+test("final review: network presses show the busy skeleton at once and every answer hides it", async () => {
+  const t = await setup({ reply: GOOD });
+  const d = await t.draw({ state: state({ tab: "home" }) });
+  assert.equal(find(d.tree, (n) => n.key === "busy" && n.hidden === true).length, 1);
+  assert.ok(find(d.tree, (n) => n.key === "ask")[0].onTap.ui.some((o) => o.show === "busy"));
+  for (const r of [await t.send("search", { arg: "Caruso" }), await t.send("tab", { arg: "books" }), await t.send("tab", { arg: "mine" }), await t.send("station", { arg: "nope" })]) {
+    assert.deepEqual(r.answer.ui, [{ hide: "busy" }, { show: "body" }]);
+  }
+});
+
+test("final review: myRadio with history and ClaudIA and no saved radio patches the card", async () => {
+  const t = await setup({ reply: GOOD });
+  t.kino.storage.set("hist1", JSON.stringify([{ ref: "track:x/y.mp3", title: "T", artist: "A" }]));
+  const r = await t.send("myRadio");
+  assert.deepEqual(r.dropped, []);
+  assert.ok(r.answer.go.play);
+  assert.equal(r.answer.state.home.radio.mine, true);
+  assert.equal(r.answer.state.home.radio.name, "Tangos");
+});
+
+test("final review: Guardar disco from the song menu lands in Mi música > Discos and unfav removes it", async () => {
+  const t = await setup();
+  const found = await t.send("search", { arg: "Caruso" });
+  const song = found.answer.state.results.songs[0];
+  const menu = await t.send("songMenu", { arg: song.ref, state: state(found.answer.state) });
+  assert.ok(find(menu.answer.menu, (n) => n.onTap && n.onTap.event.name === "favAlbum").length === 1);
+  const saved = await t.send("favAlbum", { arg: song.ref, state: state(found.answer.state) });
+  assert.deepEqual(saved.dropped, []);
+  assert.ok(saved.answer.state && saved.answer.toast);
+  assert.ok(has((await t.draw({ state: state({ tab: "mine" }) })).tree, /Caruso/));
+  assert.equal(JSON.parse(t.kino.storage.get("fav1")).albums[0].albumId, song.albumId);
+  await t.send("unfav", { arg: "item:" + song.albumId, state: state({ tab: "mine" }) });
+  assert.equal(JSON.parse(t.kino.storage.get("fav1")).albums.length, 0);
+});
+
+test("final review: immersive top spacer follows the real inset; the tag, toast, kind and title edge cases", async () => {
+  const t = await setup({ reply: GOOD, docs: [] });
+  const d = await t.draw({ caps: ["immersive"], insets: { top: 60, bottom: 24, left: 0, right: 0 }, state: state({ tab: "home" }) });
+  assert.deepEqual(d.dropped, []);
+  assert.ok(find(d.tree, (n) => n.key === "topGap")[0].style.h >= 68);
+  // the AI answered but nothing matched: the distinct toast, a regular search
+  const r = await t.send("ask", { state: state({ inputs: { q: "zzz" } }) });
+  assert.match(r.answer.toast.text, /No encontré música para eso/);
+  // a stored favourite without a title does not break the menu
+  t.kino.storage.set("fav1", JSON.stringify({ songs: [{ ref: "track:a/b.mp3", albumId: "a", kind: "podcast" }], albums: [] }));
+  const m = await t.send("songMenu", { arg: "track:a/b.mp3", state: state({}) });
+  assert.ok(m.answer.menu);
+  const p = await t.send("playSong", { arg: "fav:0", state: state({}) });
+  assert.equal(p.answer.go.play.kind, "podcast");
 });

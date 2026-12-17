@@ -1,9 +1,10 @@
 // @ts-check
 /// <reference path="./kino.d.ts" />
 // Kino plugin: Internet Archive Audio -- free music, live concerts, audiobooks and old-time radio from archive.org.
-// The reference audio plugin (apiVersion 8). Read it top to bottom:
+// The reference audio plugin (apiVersion 35). Read it top to bottom:
 //   1. archive.org client   2. texts   3. collections and lists   4. the tracks of an item   5. metadata cache
 //   6. search   7. home and browse   8. section and categories   9. episodes and resolve   10. settings form
+//   11. songs and recipes   12. ClaudIA   13. memory   14. queue   15. screen
 // Declared hosts: archive.org and *.archive.org (a download redirects to a storage node such as dn601307.us.archive.org,
 // and a wildcard does not cover its own bare domain).
 
@@ -95,6 +96,8 @@ const TEXTS = {
     typeSomething: "Escribe qué quieres escuchar", noMusic: "No encontré música para esa radio. Prueba con otra.",
     faved: "Guardada en Mi música", unfaved: "Quitada de Mi música", renewed: "Tu radio se renovó",
     aiFailed: "La IA no pudo responder ahora. Te muestro una búsqueda normal.",
+    aiNoMusic: "No encontré música para eso; te muestro una búsqueda normal.",
+    albumFaved: "Disco guardado en Mi música",
     aiInstall: "Instala ClaudIA para pedir música con IA.",
     autoplay: "Al terminar, seguir con música parecida",
   },
@@ -117,6 +120,8 @@ const TEXTS = {
     typeSomething: "Type what you want to listen to", noMusic: "I couldn't find music for that radio. Try another.",
     faved: "Saved to My music", unfaved: "Removed from My music", renewed: "Your radio was renewed",
     aiFailed: "The AI couldn't answer right now. Here's a regular search.",
+    aiNoMusic: "I found no music for that; here's a regular search.",
+    albumFaved: "Album saved to My music",
     aiInstall: "Install ClaudIA to ask for music with AI.",
     autoplay: "When it ends, keep playing similar music",
   },
@@ -815,7 +820,8 @@ const RECIPE_SYSTEM =
   '"78rpm" (old 78 rpm records, 1900-1950s), "netlabels" (free netlabel albums, 2000s+, often electronic), ' +
   '"etree" (live concert recordings), "oldtimeradio" (old radio shows). subjects: up to 5 short English archive.org ' +
   'subject words (jazz, blues, tango, bolero, classical, electronic, ambient, rock...). creators: up to 3 names. ' +
-  'yearFrom and yearTo are optional. explain: one or two sentences for the person, in their language.';
+  'subjects and creators are ALWAYS English archive.org words, whatever the language of the answer. ' +
+  'yearFrom and yearTo are optional. explain (only this field) follows the `language` of the request: one or two sentences for the person.';
 
 export async function askRecipe(request, history) {
   // Privacy: only title and artist of the last 20 songs ever leave the plugin.
@@ -1129,7 +1135,7 @@ async function runSearch(text, toast) {
 }
 
 // go.play's `id` only takes A-Za-z0-9._~- (a track ref has ":" and "/"), so the album's id goes there.
-const playOf = (song) => ({ go: { play: { ref: song.ref, kind: "music", ...(song.albumId ? { id: song.albumId } : {}), title: song.title } } });
+const playOf = (song) => ({ go: { play: { ref: song.ref, kind: song.kind || "music", ...(song.albumId ? { id: song.albumId } : {}), title: song.title } } });
 
 // The session `upNext` reads when the queue runs out: the played song first, then the rest as `pending`.
 function playSongs(kind, songs, recipe) {
@@ -1141,7 +1147,7 @@ function playSongs(kind, songs, recipe) {
 async function playRecipe(recipe, toast, first) {
   let songs = [];
   try {
-    songs = await songsOfRecipe(recipe, { count: 20, avoid: first ? [first.ref] : [] });
+    songs = await songsOfRecipe(recipe, { count: 8, avoid: first ? [first.ref] : [] });
   } catch (e) {
     kino.log(`radio failed: ${e && e.message}`);
   }
@@ -1170,8 +1176,9 @@ async function radioRecipeNow(installed) {
     try {
       const got = await askRecipe(RADIO_ASK, historyList());
       if (got) {
-        saveMyRadio({ recipe: got.recipe, explain: got.explain, at: Date.now() });
-        return { recipe: got.recipe };
+        const mine = { recipe: got.recipe, explain: got.explain, at: Date.now() };
+        saveMyRadio(mine);
+        return { recipe: got.recipe, card: radioCard(mine) };
       }
     } catch (e) {
       toast = aiFailure(e).toast;
@@ -1203,7 +1210,22 @@ async function loadBooks() {
   return { state: { tab: "books", results: null, ai: null, books: rows.length ? rows : null, booksError: !rows.length } };
 }
 
+const BUSY_EVENTS = ["search", "ask", "tab", "station", "myRadio", "songRadio"];
+
+// The events that do network work: whatever they answer (even nothing) hides the skeleton their press showed.
 export async function screenEvent(ev) {
+  const name = ev && ev.name;
+  if (!BUSY_EVENTS.includes(name)) return handleEvent(ev);
+  let r = null;
+  try {
+    r = await handleEvent(ev);
+  } catch (err) {
+    kino.log(`${name} failed: ${err && err.message}`);
+  }
+  return { ...(r || {}), ui: LOADED };
+}
+
+async function handleEvent(ev) {
   const e = ev && typeof ev === "object" ? ev : {};
   const state = e.state || {};
   switch (e.name) {
@@ -1226,7 +1248,7 @@ export async function screenEvent(ev) {
       let got = null;
       let failure = null;
       try {
-        got = await askRecipe(text, historyList());
+        got = await askRecipe(text, []); // the listening history is only for "Tu radio"
       } catch (err) {
         failure = aiFailure(err);
       }
@@ -1239,10 +1261,11 @@ export async function screenEvent(ev) {
       } catch (err) {
         kino.log(`ai songs failed: ${err && err.message}`);
       }
-      if (!songs.length) return runSearch(text, toast());
+      if (!songs.length) return runSearch(text, tt("aiNoMusic"));
       const answer = { state: { tab: "home", results: null, error: false, ai: { q: text, explain: got.explain, recipe: got.recipe, songs: songs.map(songOf) } } };
       if ((e.caps || []).includes("doorStream")) {
-        const prompt = `Explain in one or two short sentences, in the person's language, what music fits this request: ${text.slice(0, 300)}`;
+        const r = got.recipe;
+        const prompt = `Explain in one or two short sentences, in the person's language, why this music fits the request "${text.slice(0, 300)}". Recipe: ${JSON.stringify({ name: r.name, collections: r.collections, subjects: r.subjects, creators: r.creators, yearFrom: r.yearFrom, yearTo: r.yearTo })}`;
         answer.stream = { key: "aiText", door: { alias: "claudia", call: "askStream", arg: { prompt } }, done: "askDone" };
       }
       return answer;
@@ -1264,8 +1287,10 @@ export async function screenEvent(ev) {
       return e.name === "playMix" ? playSongs("mix", ai.songs) : playSongs("radio", ai.songs, cleanRecipe(ai.recipe));
     }
     case "myRadio": {
-      const { recipe, toast } = await radioRecipeNow(installedOf(e));
-      return recipe ? playRecipe(recipe, toast) : { toast: tt("noMusic") };
+      const { recipe, toast, card } = await radioRecipeNow(installedOf(e));
+      if (!recipe) return { toast: tt("noMusic") };
+      const played = await playRecipe(recipe, toast);
+      return card ? { ...played, state: { home: { ...(state.home || { songs: [] }), radio: card } } } : played; // the card says what plays
     }
     case "renewRadio": {
       if (!installedOf(e)) return installAnswer();
@@ -1287,10 +1312,11 @@ export async function screenEvent(ev) {
       const song = songIn(state, e.arg);
       if (!song) return null;
       const saved = isFav(song.ref);
-      return { menu: { title: song.title.slice(0, 60), items: [
+      return { menu: { title: String(song.title || "").slice(0, 60), items: [
         saved ? { ...tw("Quitar de Mi música", "Remove from My music", "label"), icon: "delete", onTap: { event: "unfav", arg: song.ref } } : { ...tw("Guardar en Mi música", "Save to My music", "label"), icon: "heart", onTap: { event: "fav", arg: song.ref } },
         { ...tw("Ir al disco", "Go to the album", "label"), icon: "music", onTap: { event: "album", arg: song.albumId } },
-        { ...tw("Radio de esta canción", "Radio from this song", "label"), icon: "bolt", onTap: { event: "songRadio", arg: song.ref } },
+        ...(song.albumId && !isFav("item:" + song.albumId) ? [{ ...tw("Guardar disco", "Save album", "label"), icon: "heart", onTap: { event: "favAlbum", arg: song.ref } }] : []),
+        { ...tw("Radio de esta canción", "Radio from this song", "label"), icon: "bolt", onTap: press("songRadio", song.ref) },
       ] } };
     }
     case "fav":
@@ -1301,8 +1327,17 @@ export async function screenEvent(ev) {
       else return null;
       return { state: { favRev: (state.favRev || 0) + 1 }, toast: tt(e.name === "fav" ? "faved" : "unfaved") }; // the patch makes Kino draw again
     }
-    case "album":
-      return typeof e.arg === "string" && VALID_ID.test(e.arg) ? { go: { title: { ref: "item:" + e.arg, kind: "music" } } } : null;
+    case "favAlbum": {
+      const song = songIn(state, e.arg);
+      if (!song || !song.albumId) return null;
+      favAdd({ albumId: song.albumId, album: song.album, artist: song.artist });
+      return { state: { favRev: (state.favRev || 0) + 1 }, toast: tt("albumFaved") };
+    }
+    case "album": {
+      if (typeof e.arg !== "string" || !VALID_ID.test(e.arg)) return null;
+      const known = ["home", "results", "ai"].map((k) => state[k] && state[k].songs).flat().concat(favList().songs).find((x) => x && x.albumId === e.arg);
+      return { go: { title: { ref: "item:" + e.arg, kind: (known && known.kind) || "music" } } };
+    }
     case "songRadio": {
       const song = songIn(state, e.arg);
       if (!song) return null;
@@ -1319,6 +1354,14 @@ export async function screenEvent(ev) {
 }
 
 // ---- drawing ----
+const BUSY = [{ show: "busy" }, { hide: "body" }];
+const LOADED = [{ hide: "busy" }, { show: "body" }];
+const busyNode = () => ({ type: "Column", key: "busy", hidden: true, gap: 12, children: [
+  { type: "Skeleton", key: "skBusy1", shape: "block", height: 120 },
+  { type: "Skeleton", key: "skBusy2", shape: "line", lines: 2 },
+  { type: "Skeleton", key: "skBusy3", shape: "line", lines: 2 },
+] });
+const press = (event, arg) => ({ ui: BUSY, event, ...(arg !== undefined ? { arg } : {}) });
 const skeletons = () => ({ type: "Column", key: "skeleton", gap: 12, children: [
   { type: "Skeleton", key: "skRadio", shape: "block", height: 120 },
   { type: "Skeleton", key: "skStations", shape: "block", height: 96 },
@@ -1356,7 +1399,7 @@ function songRows(list, songs, L = {}, remove = false) {
 function stationCard(id, L) {
   const s = STATIONS[id];
   return { type: "titleCard", key: "station-" + id, size: "medium", item: { id, ref: "station:" + id, title: s.name, kind: "music", poster: STATION_ART[s.color] },
-    onTap: { event: "station", arg: id },
+    onTap: press("station", id),
     ...(L.focus ? { focusData: { ...tw(s.name, s.nameEn, "title"), ...tw(s.tag, s.tagEn, "subtitle") } } : {}) };
 }
 
@@ -1364,7 +1407,7 @@ function stationTile(id, L = {}, grid = false) {
   if (L.tv) return stationCard(id, L);
   const s = STATIONS[id];
   const art = STATION_ART[s.color];
-  return { type: "Stack", key: "station-" + id, ...(grid ? {} : { w: 160 }), h: 96, radius: "medium", background: "surfaceVariant", onTap: { event: "station", arg: id }, children: [
+  return { type: "Stack", key: "station-" + id, ...(grid ? {} : { w: 160 }), h: 96, radius: "medium", background: "surfaceVariant", onTap: press("station", id), children: [
     ...(art ? [{ type: "Image", key: "stationArt-" + id, url: art, fit: "cover", h: 96, alt: "", positioned: FILL }] : []),
     { type: "Column", key: "stationText-" + id, gap: 4, positioned: { left: 12, right: 12, bottom: 12 }, children: [
       { type: "Text", key: "stationTag-" + id, style: "label", ...tw(s.tag, s.tagEn) },
@@ -1376,19 +1419,19 @@ function stationTile(id, L = {}, grid = false) {
 function radioNode(radio) {
   return { type: "Row", key: "radioCard", gap: 12, crossAxisAlignment: "center", padding: 16, radius: "large", background: "primary", children: [
     { type: "Column", key: "radioText", flex: 1, gap: 4, children: [
-      { type: "Text", key: "radioTag", style: "label", bold: true, ...tw("TU RADIO · CLAUDIA", "YOUR RADIO · CLAUDIA") },
+      { type: "Text", key: "radioTag", style: "label", bold: true, ...(radio.mine ? tw("TU RADIO · CLAUDIA", "YOUR RADIO · CLAUDIA") : tw("RADIO DEL DÍA", "RADIO OF THE DAY")) },
       { type: "Text", key: "radioName", style: "h4", bold: true, maxLines: 2, ...tw(radio.name, radio.nameEn) },
       { type: "Text", key: "radioSub", style: "caption", maxLines: 2, ...tw(radio.sub, radio.subEn) },
     ] },
     ...(radio.mine ? [{ type: "IconButton", key: "renew", icon: "refresh", ...tw("Renovar mi radio", "Renew my radio", "labelText"), onPressed: "renewRadio" }] : []),
-    { type: "IconButton", key: "playRadio", icon: "play", ...tw("Poner mi radio", "Play my radio", "labelText"), onPressed: "myRadio" },
+    { type: "IconButton", key: "playRadio", icon: "play", ...tw("Poner mi radio", "Play my radio", "labelText"), onPressed: press("myRadio") },
   ] };
 }
 
 function searchNodes(results, L) {
   if (results.failed) return [{ type: "Column", key: "searchFailed", gap: 12, crossAxisAlignment: "center", padding: 16, children: [
     { type: "errorState", key: "searchFailedState", icon: "warning", ...tw("No pudimos buscar", "We could not search", "title"), ...tw("Revisa tu conexión e inténtalo otra vez.", "Check your connection and try again.") },
-    { type: "ElevatedButton", key: "searchRetry", icon: "refresh", ...tw("Reintentar", "Try again", "labelText"), onPressed: { event: "search", arg: results.q } },
+    { type: "ElevatedButton", key: "searchRetry", icon: "refresh", ...tw("Reintentar", "Try again", "labelText"), onPressed: press("search", results.q) },
   ] }];
   const out = [];
   if (results.songs.length) out.push(heading("songsTitle", "Canciones", "Songs"), ...songRows("results", results.songs, L));
@@ -1447,7 +1490,7 @@ function stationsNodes(L) {
 }
 
 function booksNodes(state) {
-  if (state.booksError) return [retryCard("booksFailed", { event: "tab", arg: "books" })];
+  if (state.booksError) return [retryCard("booksFailed", press("tab", "books"))];
   if (!state.books) return [{ type: "Column", key: "booksLoading", gap: 12, children: [
     { type: "Skeleton", key: "skBooks1", shape: "block", height: 160 },
     { type: "Skeleton", key: "skBooks2", shape: "block", height: 160 },
@@ -1493,14 +1536,16 @@ export async function screen(c) {
     { type: "Text", key: "hello", color: "muted", ...tw(hi, hiEn) },
     { type: "Text", key: "title", style: "h2", bold: true, ...tw("¿Qué quieres escuchar?", "What do you want to listen to?") },
     { type: "Row", key: "searchRow", gap: 8, crossAxisAlignment: "center", children: [
-      { type: "TextField", key: "q", flex: 1, kind: "search", maxLength: 200, ...tw("Canción, artista o ambiente", "Song, artist or mood", "hintText"), onSubmitted: "search" },
-      { type: "ElevatedButton", key: "ask", icon: "magic", ...tw("IA", "AI", "labelText"), onPressed: "ask" },
+      { type: "TextField", key: "q", flex: 1, kind: "search", maxLength: 200, ...tw("Canción, artista o ambiente", "Song, artist or mood", "hintText"), onSubmitted: press("search") },
+      { type: "ElevatedButton", key: "ask", icon: "magic", ...tw("IA", "AI", "labelText"), onPressed: press("ask") },
     ] },
   ];
   const body = tab === "home" ? homeNodes(state, L) : tab === "stations" ? stationsNodes(L) : tab === "books" ? booksNodes(state) : mineNodes(L);
   const pad = L.tv ? 48 : 16;
+  // Hidden until a press that loads shows it at once (BUSY); every answer of those events hides it again (LOADED).
+  const bodyBox = [busyNode(), { type: "Column", key: "body", gap: 12, crossAxisAlignment: "stretch", children: body }];
   const page = { type: "SingleChildScrollView", key: "page", ...(L.tv ? { flex: 1 } : {}), children: [
-    { type: "Column", key: "pageBody", gap: 12, crossAxisAlignment: "stretch", padding: { top: L.immersive ? sp(L.top + 8) : 8, bottom: 16, start: pad, end: pad }, children: [...header, ...body] },
+    { type: "Column", key: "pageBody", gap: 12, crossAxisAlignment: "stretch", padding: { top: L.immersive ? 0 : 8, bottom: 16, start: pad, end: pad }, children: [...(L.immersive ? [{ type: "Spacer", key: "topGap", h: snap(L.top + 8) }] : []), ...header, ...bodyBox] },
   ] };
   // The TV: the sections are tabs in a row on top (the D-pad walks them); nothing is drawn in the close corner. While a card is
   // focused, Kino writes its title and subtitle into the two slots below.
@@ -1509,7 +1554,7 @@ export async function screen(c) {
     body: { type: "Column", key: "tvPage", crossAxisAlignment: "stretch", children: [
       { type: "Row", key: "tvNav", gap: 8, crossAxisAlignment: "center", padding: { top: 8, bottom: 0, start: 48, end: 48 }, children: [
         { type: "Text", key: "tvName", style: "h4", maxLines: 1, text: "Archive Audio" },
-        { type: "TabBar", key: "tvTabs", flex: 1, divider: false, value: tab, onChanged: "tab", tabs: NAV.map((n) => ({ value: n.key, label: n.label, labelEn: n.labelEn })) },
+        { type: "TabBar", key: "tvTabs", flex: 1, divider: false, value: tab, onChanged: press("tab"), tabs: NAV.map((n) => ({ value: n.key, label: n.label, labelEn: n.labelEn })) },
       ] },
       ...(L.focus && tab !== "books" ? [{ type: "Column", key: "tvFocus", padding: { top: 0, bottom: 0, start: 48, end: 48 }, children: [
         { type: "Text", key: "focusTitle", style: "h3", bold: true, maxLines: 1, focusSlot: "title", text: "Archive Audio" },
@@ -1526,6 +1571,6 @@ export async function screen(c) {
       ...tw("Archive Audio", "Archive Audio", "title"),
     } }),
     body: page,
-    bottomNavigationBar: { type: "NavigationBar", key: "nav", items: NAV, value: tab, onChanged: "tab" },
+    bottomNavigationBar: { type: "NavigationBar", key: "nav", items: NAV, value: tab, onChanged: press("tab") },
   };
 }

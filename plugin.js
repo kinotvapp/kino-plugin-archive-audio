@@ -845,3 +845,119 @@ export async function askRecipe(request, history) {
 export function aiFailure(e) {
   return e && e.code === "provider_missing" ? { toast: t("aiInstall"), install: true } : { toast: t("aiFailed") };
 }
+
+// ---------- 13. memory ----------
+// What the person leaves behind: what they played, what they love, the queue in progress and their radio. Four keys, none
+// with the cache's prefix, so clearing the cache never touches them. Every write goes through safeSet and never throws.
+const HIST_KEY = "hist1";
+const FAV_KEY = "fav1";
+const SESS_KEY = "sess1";
+const RADIO_KEY = "radio1";
+const HIST_MAX = 30;
+const FAV_SONGS_MAX = 300;
+const FAV_ALBUMS_MAX = 100;
+const SONG_FIELDS = ["ref", "title", "artist", "album", "albumId", "year", "secs", "kind"];
+
+function pick(o, fields) {
+  const out = {};
+  for (const f of fields) if (o && o[f] !== undefined) out[f] = o[f];
+  return out;
+}
+
+function readJson(key) {
+  try {
+    return JSON.parse(kino.storage.get(key));
+  } catch {
+    return null;
+  }
+}
+
+// The cache is the first to give way: a full storage frees its oldest album, and if nothing fits it, nothing is saved.
+export function safeSet(key, value) {
+  let raw;
+  try {
+    raw = JSON.stringify(value);
+  } catch {
+    return false;
+  }
+  for (let tries = 0; tries < 200; tries++) {
+    try {
+      kino.storage.set(key, raw);
+      return true;
+    } catch (e) {
+      try {
+        if (!e || e.code !== "too_large" || !evictOldest()) return false;
+      } catch {
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
+export function historyList() {
+  const h = readJson(HIST_KEY);
+  return Array.isArray(h) ? h : [];
+}
+
+export function recordPlayed(entry) {
+  if (!entry || !entry.ref) return;
+  const e = pick(entry, ["ref", "title", "artist"]);
+  safeSet(HIST_KEY, [e, ...historyList().filter((x) => x && x.ref !== e.ref)].slice(0, HIST_MAX));
+}
+
+function favData() {
+  const f = readJson(FAV_KEY) || {};
+  return { songs: Array.isArray(f.songs) ? f.songs : [], albums: Array.isArray(f.albums) ? f.albums : [] };
+}
+
+export function favList() {
+  return favData();
+}
+
+export function isFav(ref) {
+  const f = favData();
+  return f.songs.some((s) => s.ref === ref) || f.albums.some((a) => "item:" + a.albumId === ref);
+}
+
+export function favAdd(item) {
+  if (!item) return;
+  const f = favData();
+  if (item.ref) {
+    const s = pick(item, SONG_FIELDS);
+    f.songs = [s, ...f.songs.filter((x) => x.ref !== s.ref)].slice(0, FAV_SONGS_MAX);
+  } else if (item.albumId) {
+    const a = pick(item, ["albumId", "album", "artist"]);
+    f.albums = [a, ...f.albums.filter((x) => x.albumId !== a.albumId)].slice(0, FAV_ALBUMS_MAX);
+  } else return;
+  safeSet(FAV_KEY, f);
+}
+
+export function favRemove(ref) {
+  const f = favData();
+  f.songs = f.songs.filter((s) => s.ref !== ref);
+  f.albums = f.albums.filter((a) => "item:" + a.albumId !== ref);
+  safeSet(FAV_KEY, f);
+}
+
+export function startSession(s) {
+  if (!s) return;
+  const out = { kind: s.kind, refs: Array.isArray(s.refs) ? s.refs : [], pending: (Array.isArray(s.pending) ? s.pending : []).map((x) => pick(x, SONG_FIELDS)), at: s.at };
+  if (s.recipe) out.recipe = s.recipe;
+  safeSet(SESS_KEY, out);
+}
+
+export function readSession() {
+  const s = readJson(SESS_KEY);
+  return s && typeof s === "object" && Array.isArray(s.refs) ? s : null;
+}
+
+export function myRadio() {
+  const r = readJson(RADIO_KEY);
+  return r && typeof r === "object" && r.recipe ? r : null;
+}
+
+export function saveMyRadio(r) {
+  if (!r) return;
+  safeSet(RADIO_KEY, { recipe: r.recipe, explain: r.explain, at: r.at });
+}

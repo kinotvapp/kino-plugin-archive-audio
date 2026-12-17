@@ -2,13 +2,13 @@
 
 The reference **audio** plugin for [Kino](https://github.com/kinotvapp/kino-light): free music, live concerts,
 audiobooks and old-time radio from the [Internet Archive](https://archive.org), as Kino's `music` and `podcast` items
-(SDK `apiVersion` 8, Kino 0.9.54 or newer). One manifest, one JavaScript file, no build step. Read `plugin.js` top to
+(version 2.0.0, SDK `apiVersion` 35, Kino 0.9.94 or newer). One manifest, one JavaScript file, no build step. Read `plugin.js` top to
 bottom: it is written to be copied. The video reference is
 [`kinotvapp/kino-plugin-archive`](https://github.com/kinotvapp/kino-plugin-archive).
 
 ## What it looks like
 
-Kino 0.9.54 on a phone (Redmi Note 9 Pro), with this plugin installed:
+Kino 0.9.54 on a phone (Redmi Note 9 Pro), with this plugin installed. These screenshots show 1.0.0 (the generic Audio section); new ones for the 2.0.0 screen are pending.
 
 <table>
   <tr>
@@ -38,6 +38,9 @@ Kino 0.9.54 on a phone (Redmi Note 9 Pro), with this plugin installed:
 | `download` | Declarative: Kino saves what `resolve` returns (progressive audio), on phones. |
 | `section` | Its own "Audio" section: tabs Música, Conciertos, Audiolibros and Radio, two or three rows each, and today's pick (the day number chooses it, so everyone sees the same one all day). |
 | `categories` | Genre tiles in Kino's Categorías (jazz, classical, electronic, live rock, blues, radio sci-fi and mystery, poetry, children's stories). A genre with nothing in it, or one archive.org fails to answer, is not offered. |
+| `screen` | Its own immersive screen, on top of the generic section (which stays as a fallback). Search **songs** by name: free text finds the albums, the plugin opens the first ones and lists the tracks whose title matches, then the albums. An **IA** button asks ClaudIA. **Tu radio** (an endless radio from your recent listening, or the Radio del día), a row of **Estaciones** (fixed recipes, no AI), **Canciones para ti**, and tabs Inicio, Estaciones, Audiolibros and Mi música (on TV the tabs go on top). Each song has a menu: save, go to the album, radio of this song. |
+| `queue` | `upNext` keeps the music going when Kino's queue ends: a list continues with the rest of that list and then similar music; an album opened from Kino continues with similar music; a ClaudIA mix plays and stops; a radio or station never stops. It **never calls the AI**. `playerEvent` keeps a music-only listening history (not audiobooks or old-time radio). |
+| ClaudIA (optional) | The manifest `consumes` ClaudIA's `ai` door (`askJson`, `askStream`) and `recommends` it, but never `bundles` it: without ClaudIA everything works and the IA button offers to install it. It is called only from the person's own tap (IA, renew the radio, radio of a song), never when opening the screen, in `upNext` or on a timer. The history sent is at most 20 title + artist pairs. Its answer is a recipe validated against a whitelist of collections and short cleaned texts. |
 | `settingsStatus`, `action` | The cache's status line and the "Vaciar caché" button. |
 | `validateSettings` | Checks the extra collection exists and holds audio before Kino saves the form. |
 
@@ -82,7 +85,12 @@ Every query ends in `mediatype:(audio OR etree)`: concert items are `etree`, not
 | Idioma de los audiolibros | Narrows LibriVox only: Spanish, English, Italian or Portuguese (French and German have almost nothing). |
 | Conciertos en vivo | Off removes `etree` everywhere: search, Home, the Conciertos tab and the live-rock tile. |
 | Colección extra | An archive.org collection identifier or its `https://archive.org/details/<id>` address. It is a `text` setting, not a `url` one: a `url` setting adds a host, and archive.org is already declared. Its items take their kind from their own collections (a LibriVox item is a podcast), and are music otherwise. |
+| Al terminar, seguir con música parecida (`autoplay`) | On by default. Off: `upNext` only hands over lists and radios the person asked for; anything else stops at the end. |
 | Estado / Vaciar caché | How many albums the cache holds, and a button to empty it (with a confirmation). |
+
+## Storage
+
+`kino.storage` holds, besides the `meta2:` album cache, four keys of its own: `hist1` (listening history), `fav1` (Mi música), `sess1` (the playback session `upNext` follows) and `radio1` (the active radio and the last recipe). "Vaciar caché" empties only the album cache, never these.
 
 ## Hosts, and why `*.archive.org`
 
@@ -118,6 +126,8 @@ node such as `dn601307.us.archive.org`, and a wildcard does not cover its own ba
 | `migrate` | Nothing to move yet. It would be needed if a future version changed the shape of its refs (`item:`, `track:`). |
 | Skipping LibriVox's spoken disclaimer | Its length varies and archive.org does not publish it; a guessed `skip` would be false data. |
 | `browser`, request `signing`, `streamHosts`, `secrets` | archive.org is open: no pages to render, nothing to sign, no keys. |
+| A player slot button on the music player, a home widget, a queue panel | Left for a later version (`playerSlot` needs apiVersion 38). |
+| Its own album page or player | The album page and the player are Kino's. |
 | Marketplace `categories` | The manifest field has no music or podcast value yet, so it is left out. |
 
 ## Test it

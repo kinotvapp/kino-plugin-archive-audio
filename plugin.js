@@ -961,3 +961,64 @@ export function saveMyRadio(r) {
   if (!r) return;
   safeSet(RADIO_KEY, { recipe: r.recipe, explain: r.explain, at: r.at });
 }
+
+// ---- 14. queue ------------------------------------------------------------------------------------------------
+
+const UPNEXT_MAX = 50;
+const REFS_MAX = 200;
+
+const baseRef = (ref) => {
+  const t = trackRefOf(ref);
+  return t ? `track:${t.id}/${t.key}` : String(ref || "");
+};
+
+// What plays when the queue runs out. The saved session counts only when `current` is one of its tracks, so yesterday's
+// radio never comes back on its own. Never calls the AI.
+export async function upNext({ current, queue } = {}) {
+  try {
+    const ref = baseRef(current && current.ref);
+    const s = readSession();
+    const mine = s && s.refs.includes(ref);
+    const deliver = (songs, session) => {
+      session.refs = [...session.refs, ...songs.map((x) => x.ref)].slice(-REFS_MAX);
+      startSession(session);
+      return { tracks: songs.map(entryOf) };
+    };
+    const heard = historyList().map((h) => h.ref);
+    if (mine && s.pending.length) {
+      const take = s.pending.slice(0, UPNEXT_MAX);
+      return deliver(take, { ...s, pending: s.pending.slice(UPNEXT_MAX) });
+    }
+    if (mine && s.kind === "mix") return { tracks: [] };
+    if (mine && s.kind === "radio") {
+      const songs = await songsOfRecipe(s.recipe, { count: 20, avoid: [...s.refs, ...heard], seed: s.refs.length });
+      return songs.length ? deliver(songs.slice(0, UPNEXT_MAX), s) : { tracks: [] };
+    }
+    const t = trackRefOf(ref);
+    if (!t) return { tracks: [] };
+    const item = await itemOf(t.id);
+    if (item.book || item.kind === "podcast") return { tracks: [] };
+    if (kino.config.get("autoplay") === false) return { tracks: [] };
+    const recipe = recipeOfItem(item);
+    const songs = await songsOfRecipe(recipe, { count: 20, avoid: [ref, ...heard] });
+    if (!songs.length) return { tracks: [] };
+    return deliver(songs.slice(0, UPNEXT_MAX), { kind: "radio", refs: [ref], pending: [], recipe: cleanRecipe(recipe), at: Date.now() });
+  } catch (e) {
+    kino.log(`upNext failed: ${e && e.message}`);
+    return { tracks: [] };
+  }
+}
+
+// Only a changed track matters, and only music goes into the history. Never throws.
+export async function playerEvent(event) {
+  try {
+    const track = event && event.type === "trackChanged" ? event.track : null;
+    const t = track && trackRefOf(track.ref);
+    if (!t) return null;
+    const item = await itemOf(t.id);
+    if (item.kind === "music" && !item.book) recordPlayed({ ref: baseRef(track.ref), title: track.title, artist: track.artist });
+  } catch (e) {
+    kino.log(`playerEvent failed: ${e && e.message}`);
+  }
+  return null;
+}

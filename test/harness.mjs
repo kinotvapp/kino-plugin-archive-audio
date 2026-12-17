@@ -58,17 +58,17 @@ async function exportsOf() {
 }
 
 /** The plugin's exports with a fresh `kino` (its own empty storage), to call directly and in sequence. */
-export async function plugin({ config = {}, lang = "es-CO", fetchImpl, protocol } = {}) {
+export async function plugin({ config = {}, lang = "es-CO", fetchImpl, protocol, queueRevoked } = {}) {
   const manifest = validateManifest(readFileSync(join(root, "kino-plugin.json"), "utf8"));
   assert.ok(manifest.ok, manifest.message);
-  const { kino, resetBudget } = createKino(manifest.manifest, { config, lang, fetchImpl, ...(protocol ? { protocol } : {}) });
+  const { kino, resetBudget, queue } = createKino(manifest.manifest, { config, lang, fetchImpl, ...(protocol ? { protocol } : {}), ...(queueRevoked ? { queueRevoked } : {}) });
   globalThis.kino = kino;
   // Each export call is a call of its own in Kino, with its own budget (60 requests): reset it as the app does.
   const calls = {};
   for (const [name, fn] of Object.entries(await exportsOf())) {
     calls[name] = typeof fn === "function" ? (...args) => (resetBudget(), fn(...args)) : fn;
   }
-  return { ...calls, kino };
+  return { ...calls, kino, queue };
 }
 
 /** One call the way Kino makes it, checked with the app's rules: nothing refused, nothing dropped. */

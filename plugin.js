@@ -663,6 +663,7 @@ export async function validateSettings(values) {
 // A song is one track of an album, with what a queue and a list need. `title` is the track's own (without a
 // compilation's "artist — " prefix); audiobooks never become songs.
 export function songsOfItem(item) {
+  if (item.book) return [];
   return finishTracks(item.groups, item.kind, item.creator, item.book).map((tr) => {
     const song = {
       ref: `track:${item.id}/${tr.key}`, title: tr.name, artist: tr.artist || item.creator, album: item.title, albumId: item.id,

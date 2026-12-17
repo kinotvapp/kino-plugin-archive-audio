@@ -82,3 +82,10 @@ test("entryOf gives a queue entry", async () => {
     still: "https://archive.org/services/img/NS050", runtimeMinutes: 4,
   });
 });
+
+test("an audiobook tagged in a music collection never yields songs", async () => {
+  const book = { metadata: { ...NS050.metadata, collection: ["netlabels", "librivoxaudio"] }, files: NS050.files };
+  const { fetchImpl } = fakeArchive({ search: () => [nsDoc], items: { NS050: book } });
+  const p = await plugin({ fetchImpl });
+  assert.deepEqual((await p.findSongs("christmas with mr rice")).songs, []);
+});

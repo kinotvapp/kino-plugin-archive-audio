@@ -1491,7 +1491,6 @@ function homeNodes(state, L) {
   const ids = stationsAvailable();
   return [
     ...(home.radio ? [radioNode(home.radio)] : []),
-    ...(askPin(L) ? [pinInvite()] : []),
     ...(ids.length ? [heading("stationsTitle", "Estaciones", "Stations"), { type: "SingleChildScrollView", key: "stationsRow", direction: "horizontal", gap: 12, children: ids.map((id) => stationTile(id, L)) }] : []),
     ...(home.songs.length ? [heading("forYouTitle", "Canciones para ti", "Songs for you"), ...songRows("home", home.songs, L)] : []),
   ];
@@ -1554,6 +1553,8 @@ export async function screen(c) {
       { type: "Icon", key: "logo", name: "music", color: "primary" },
       { type: "Text", key: "brandName", style: "h4", bold: true, text: "Archive Music" },
     ] }] : []),
+    // first card under the brand: once, phone only, only on the loaded Home
+    ...(state.home && !state.results && !state.ai && !state.error && askPin(L) ? [pinInvite()] : []),
     { type: "Text", key: "hello", color: "muted", ...tw(hi, hiEn) },
     { type: "Text", key: "title", style: "h2", bold: true, ...tw("¿Qué quieres escuchar?", "What do you want to listen to?") },
     { type: "Row", key: "searchRow", gap: 8, crossAxisAlignment: "center", children: [

@@ -4,11 +4,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { root, validate } from "./harness.mjs";
 
-test("the manifest is 2.0.2 at apiVersion 35 with screen, queue and ClaudIA as an optional door", async () => {
+test("the manifest is 2.0.3 at apiVersion 35 with screen, queue and ClaudIA as an optional door", async () => {
   const r = await validate(root);
   assert.deepEqual(r.problems, []);
   const m = JSON.parse(readFileSync(join(root, "kino-plugin.json"), "utf8"));
-  assert.equal(m.version, "2.0.2");
+  assert.equal(m.version, "2.0.3");
   assert.deepEqual(m.screen.opensFrom, ["menu", "settings"]);
   assert.equal(m.screen.settingsButton.label, "Abrir Archive Music");
   assert.equal(m.apiVersion, 35);

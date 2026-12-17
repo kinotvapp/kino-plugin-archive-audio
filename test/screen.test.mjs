@@ -445,6 +445,9 @@ test("the home invites once, on a phone, to add Archive Music to the home screen
   const card = async (over = {}) => find((await t.draw({ state: st(), ...over })).tree, (n) => n.key === "home-pin").length;
   assert.equal(await card(), 1);
   assert.equal(await card(TVCTX), 0, "never on a TV");
+  const order = (await t.draw({ state: st() })).tree;
+  const keys = find(order, (n) => n.key === "home-pin" || n.key === "radioCard" || n.key === "hello" || n.key === "q").map((n) => n.key);
+  assert.ok(keys.indexOf("radioCard") > keys.indexOf("home-pin") && keys.indexOf("home-pin") === 0, "the pin card is the first card, before the radio card and the search: " + keys);
   const no = await t.send("pinNo", { state: st() });
   assert.deepEqual(no.dropped, []);
   assert.ok(!no.answer.go, "no shortcut");

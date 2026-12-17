@@ -701,3 +701,102 @@ export async function findSongs(text, { limit = 20 } = {}) {
   const albums = kino.rank.filterRelevant(docs.map(toItem), [typed], words);
   return { songs, albums };
 }
+
+// A recipe is a search a person (or ClaudIA) can describe: collections from a whitelist, subjects, creators, years.
+// Everything that reaches archive.org's query goes through cleanRecipe, the trust boundary.
+const RECIPE_COLLECTIONS = ["78rpm", "netlabels", "etree", "oldtimeradio"];
+
+export const STATIONS = {
+  jazz78: { recipe: { name: "Jazz 78", collections: ["78rpm"], subjects: ["jazz"], creators: [] }, tag: "JAZZ · 78 RPM", tagEn: "JAZZ · 78 RPM", name: "Jazz de madrugada", nameEn: "Late-night jazz", color: "#1E3A5F" },
+  live70: { recipe: { name: "Live 70s", collections: ["etree"], subjects: [], creators: [], yearFrom: 1970, yearTo: 1979 }, tag: "EN VIVO", tagEn: "LIVE", name: "Conciertos de los 70", nameEn: "70s concerts", color: "#6B2E1F" },
+  netlabelsWork: { recipe: { name: "Electronic", collections: ["netlabels"], subjects: ["electronic", "ambient"], creators: [] }, tag: "NETLABELS", tagEn: "NETLABELS", name: "Electrónica para trabajar", nameEn: "Electronic to work to", color: "#0F4C4A" },
+  radioMystery: { recipe: { name: "Radio", collections: ["oldtimeradio"], subjects: ["mystery", "science fiction"], creators: [] }, tag: "RADIO ANTIGUA", tagEn: "OLD-TIME RADIO", name: "Misterio y ciencia ficción", nameEn: "Mystery and sci-fi", color: "#4A2A5E" },
+  classical: { recipe: { name: "Piano", collections: ["78rpm", "netlabels"], subjects: ["piano", "classical"], creators: [] }, tag: "CLÁSICA", tagEn: "CLASSICAL", name: "Piano para leer", nameEn: "Piano to read by", color: "#3E4A1E" },
+  latin: { recipe: { name: "Latin", collections: ["78rpm"], subjects: ["bolero", "tango"], creators: [] }, tag: "LATINA", tagEn: "LATIN", name: "Boleros y tangos", nameEn: "Boleros and tangos", color: "#7A4E12" },
+};
+
+function allowedRecipeCollections() {
+  return RECIPE_COLLECTIONS.filter((c) => c !== "etree" || liveShowsOn());
+}
+
+function cleanList(raw, max) {
+  const out = [];
+  for (const x of Array.isArray(raw) ? raw : []) {
+    const c = typeof x === "string" ? cleanText(x).slice(0, 60).trim() : "";
+    if (c && !out.includes(c)) out.push(c);
+  }
+  return out.slice(0, max);
+}
+
+function cleanYear(v) {
+  const n = typeof v === "number" ? v : parseInt(v, 10);
+  return Number.isInteger(n) && n >= 1890 && n <= 2030 ? n : undefined;
+}
+
+export function cleanRecipe(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const allowed = allowedRecipeCollections();
+  const collections = [].concat(Array.isArray(raw.collections) ? raw.collections : []).filter((c, i, a) => allowed.includes(c) && a.indexOf(c) === i);
+  if (!collections.length) return null;
+  const recipe = { name: typeof raw.name === "string" ? raw.name.replace(/\s+/g, " ").trim().slice(0, 80) : "", collections, subjects: cleanList(raw.subjects, 5), creators: cleanList(raw.creators, 3) };
+  let from = cleanYear(raw.yearFrom);
+  let to = cleanYear(raw.yearTo);
+  if (from !== undefined && to !== undefined && from > to) [from, to] = [to, from];
+  if (from !== undefined) recipe.yearFrom = from;
+  if (to !== undefined) recipe.yearTo = to;
+  return recipe;
+}
+
+// The ids of the stations that still have somewhere to look (the live one needs the live-shows setting).
+export function stationsAvailable() {
+  return Object.keys(STATIONS).filter((id) => cleanRecipe(STATIONS[id].recipe));
+}
+
+// The recipe is already clean here; quotes come only from this function, around cleaned words.
+export function recipeQuery(recipe) {
+  const extra = [];
+  const any = (field, list) => list.length && extra.push(`${field}:(${list.map((x) => `"${x}"`).join(" OR ")})`);
+  any("subject", recipe.subjects || []);
+  any("creator", recipe.creators || []);
+  if (recipe.yearFrom || recipe.yearTo) extra.push(`year:[${recipe.yearFrom || 1890} TO ${recipe.yearTo || 2030}]`);
+  return within(recipe.collections, extra.join(" AND ") || null);
+}
+
+// Songs for a recipe: a few per album (so one album never fills the queue), none in `avoid`. `seed` picks another page
+// of results each time. Albums are opened 4 at a time until `count` is reached; 1 search + at most 50 albums.
+export async function songsOfRecipe(recipe, { count = 20, avoid = [], seed = 0 } = {}) {
+  const docs = await searchDocs(recipeQuery(recipe), { rows: 50, page: 1 + (Math.abs(seed) % 5) });
+  const skip = new Set(avoid);
+  const songs = [];
+  for (let i = 0; i < docs.length && songs.length < count; i += 4) {
+    const opened = await mapLimit(docs.slice(i, i + 4), 4, async (d) => {
+      try {
+        return await itemOf(d.identifier);
+      } catch (e) {
+        kino.log(`album ${d.identifier} failed: ${e && e.message}`);
+        return null;
+      }
+    });
+    for (const item of opened.filter(Boolean)) {
+      songs.push(...songsOfItem(item).filter((s) => !skip.has(s.ref)).slice(0, 2));
+    }
+  }
+  return songs.slice(0, count);
+}
+
+// "Music like this" without AI: the item's collection, up to 3 of its subjects and its decade.
+export function recipeOfItem(item) {
+  const allowed = allowedRecipeCollections();
+  const recipe = {
+    name: String(item.title || "").slice(0, 80),
+    collections: (item.collections || []).filter((c) => allowed.includes(c)),
+    subjects: cleanList(item.subjects, 3),
+    creators: [],
+  };
+  const year = cleanYear(item.year);
+  if (year) {
+    recipe.yearFrom = Math.floor(year / 10) * 10;
+    recipe.yearTo = recipe.yearFrom + 9;
+  }
+  return recipe;
+}

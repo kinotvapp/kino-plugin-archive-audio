@@ -897,7 +897,7 @@ export function safeSet(key, value) {
 
 export function historyList() {
   const h = readJson(HIST_KEY);
-  return Array.isArray(h) ? h : [];
+  return Array.isArray(h) ? h.filter((x) => x && typeof x.ref === "string") : [];
 }
 
 export function recordPlayed(entry) {
@@ -908,7 +908,8 @@ export function recordPlayed(entry) {
 
 function favData() {
   const f = readJson(FAV_KEY) || {};
-  return { songs: Array.isArray(f.songs) ? f.songs : [], albums: Array.isArray(f.albums) ? f.albums : [] };
+  const ok = (list, k) => (Array.isArray(list) ? list.filter((x) => x && typeof x[k] === "string") : []);
+  return { songs: ok(f.songs, "ref"), albums: ok(f.albums, "albumId") };
 }
 
 export function favList() {

@@ -38,10 +38,28 @@ test("full storage: the cache gives way to a favorite, and clearing is not neede
   for (let i = 0; i < 6; i++) {
     try { p.kino.storage.set(`meta2:${i}`, JSON.stringify({ at: i, v: blob })); } catch { break; }
   }
-  p.kino.storage.set("pad", "y".repeat(256 * 1024 - JSON.stringify(Object.fromEntries(p.kino.storage.keys().map((k) => [k, p.kino.storage.get(k)]))).length - 200));
-  assert.throws(() => p.kino.storage.set("probe", "z".repeat(1000)), { code: "too_large" });
+  const used = () => JSON.stringify(Object.fromEntries(p.kino.storage.keys().map((k) => [k, p.kino.storage.get(k)]))).length;
+  let n = 256 * 1024 - used() - 30;
+  for (;;) { try { p.kino.storage.set("pad", "y".repeat(n)); break; } catch { n -= 10; } }
+  const fav = JSON.stringify({ songs: [song(7)], albums: [] });
+  assert.throws(() => p.kino.storage.set("fav1", fav), { code: "too_large" });
+  const before = p.kino.storage.keys().filter((k) => k.startsWith("meta2:")).length;
   p.favAdd(song(7));
+  assert.ok(p.kino.storage.keys().filter((k) => k.startsWith("meta2:")).length < before);
   assert.ok(p.isFav("track:a7/f"));
+});
+
+test("corrupt but valid JSON never breaks favorites or history", async () => {
+  const p = await plugin();
+  p.kino.storage.set("fav1", '{"songs":[null,5,{"ref":"track:a/b","title":"x"}],"albums":"nope"}');
+  p.kino.storage.set("hist1", '[null,{"ref":"track:a/b"}]');
+  assert.deepEqual(p.favList().albums, []);
+  assert.ok(p.isFav("track:a/b"));
+  p.favAdd(song(1));
+  assert.equal(p.favList().songs.length, 2);
+  p.favRemove("track:a/b");
+  assert.ok(!p.isFav("track:a/b"));
+  assert.equal(p.historyList().length, 1);
 });
 
 test("session and radio: round trip, corrupt JSON reads as null", async () => {

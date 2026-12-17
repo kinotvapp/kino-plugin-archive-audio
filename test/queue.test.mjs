@@ -46,15 +46,25 @@ test("a mix stops", async () => {
 });
 
 test("a radio asks for more and never repeats", async () => {
-  const { p } = await setup();
+  const album = (id) => ({
+    metadata: { identifier: id, title: id, creator: "Band " + id, date: "2010", collection: ["netlabels"] },
+    files: [1, 2, 3, 4, 5, 6].map((n) => ({ name: `${id}-${n}.mp3`, format: "VBR MP3", source: "original", title: `S${n}`, track: String(n), length: "100", artist: "Band " + id })),
+  });
+  const ids = ["RA", "RB", "RC"];
+  const { fetchImpl } = fakeArchive({ search: () => ids.map((i) => doc(i, i, "x", ["netlabels"])), items: Object.fromEntries(ids.map((i) => [i, album(i)])) });
+  const p = await plugin({ fetchImpl });
+  const seedRef = "track:RA/RA-1.mp3";
   const recipe = { name: "r", collections: ["netlabels"], subjects: [], creators: [] };
-  p.startSession({ kind: "radio", refs: [R(F1)], pending: [], recipe, at: 1 });
-  const a = await ask(p, R(F1));
+  p.startSession({ kind: "radio", refs: [seedRef], pending: [], recipe, at: 1 });
+  const a = await ask(p, seedRef);
   assert.equal(a.answer, "tracks");
   const first = a.tracks.map((x) => x.ref);
   const b = await ask(p, first[0]);
+  assert.equal(b.answer, "tracks");
   const second = b.tracks.map((x) => x.ref);
-  assert.ok(second.every((r) => r !== R(F1) && !first.includes(r)));
+  assert.ok(first.length > 0 && second.length > 0);
+  assert.ok(!first.includes(seedRef) && !second.includes(seedRef));
+  assert.ok(second.every((r) => !first.includes(r)), "no repeats between refills");
 });
 
 test("with autoplay off an album stops", async () => {

@@ -92,7 +92,8 @@ const TEXTS = {
     cacheStatus: "Caché: {n} álbumes, {kb} KB", cacheCleared: "Listo: se vació la caché",
     badCollection: "Escribe el identificador de una colección (por ejemplo, librivoxaudio) o su dirección en archive.org",
     emptyCollection: "Esa colección no existe o no tiene audio",
-    screenSoon: "La pantalla de música llega pronto.",
+    typeSomething: "Escribe qué quieres escuchar", noMusic: "No encontré música para esa radio. Prueba con otra.",
+    faved: "Guardada en Mi música", unfaved: "Quitada de Mi música", renewed: "Tu radio se renovó",
     aiFailed: "La IA no pudo responder ahora. Te muestro una búsqueda normal.",
     aiInstall: "Instala ClaudIA para pedir música con IA.",
     autoplay: "Al terminar, seguir con música parecida",
@@ -113,7 +114,8 @@ const TEXTS = {
     cacheStatus: "Cache: {n} albums, {kb} KB", cacheCleared: "Done: the cache is empty",
     badCollection: "Type an archive.org collection identifier (for example, librivoxaudio) or its address",
     emptyCollection: "That collection doesn't exist or has no audio",
-    screenSoon: "The music screen is coming soon.",
+    typeSomething: "Type what you want to listen to", noMusic: "I couldn't find music for that radio. Try another.",
+    faved: "Saved to My music", unfaved: "Removed from My music", renewed: "Your radio was renewed",
     aiFailed: "The AI couldn't answer right now. Here's a regular search.",
     aiInstall: "Install ClaudIA to ask for music with AI.",
     autoplay: "When it ends, keep playing similar music",
@@ -543,15 +545,6 @@ export async function section({ tab }) {
   const answer = { tabs, tab: chosen, rows };
   if (rows.length) answer.hero = heroOf(rows[0].items);
   return answer;
-}
-
-// Stub until the real screen (Task 7) replaces it.
-export async function screen() {
-  return { type: "Text", text: t("screenSoon") };
-}
-
-export async function screenEvent() {
-  return { type: "Text", text: t("screenSoon") };
 }
 
 // Genre tiles in Kino's Categorías. Each is asked for its most played item (its cover is the tile's art); a genre
@@ -1022,4 +1015,426 @@ export async function playerEvent(event) {
     kino.log(`playerEvent failed: ${e && e.message}`);
   }
   return null;
+}
+
+// ---- 15. screen -----------------------------------------------------------------------------------------------
+// `screen()` only draws the state; everything that loads or asks runs in `screenEvent`. The AI is used only inside a press.
+// State: { tab: "home"|"stations"|"books"|"mine", home?, results?, ai?, error? } (Kino keeps at most 64 KB of it).
+const CLAUDIA = "xuper-plugin/kino-plugin-claudia";
+const DAY_MS = 86400000;
+const tw = (es, en, k = "text") => ({ [k]: es, [k + "En"]: en });
+const tt = (key) => tw(TEXTS.es[key], TEXTS.en[key]); // a toast in both languages
+const SIZES = [16, 24, 32, 40, 48, 64, 80, 96, 120, 160, 200, 240, 320, 400, 480, 560, 640];
+const SPACES = [0, 4, 8, 12, 16, 24, 32, 48];
+const snap = (n) => SIZES.find((x) => x >= n) || SIZES[SIZES.length - 1];
+const sp = (n) => SPACES.find((x) => x >= n) ?? 48;
+const dp = (v) => Math.min(400, Math.max(0, Math.round(Number(v)) || 0));
+const FILL = { top: 0, left: 0, right: 0, bottom: 0 };
+
+// Kino colours are roles, never hex: each station's colour travels as a 8x8 solid PNG (made once from STATIONS' colours).
+const STATION_ART = {
+  "#1E3A5F": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOQs4rHihiGlgQA0IctwSpUUbUAAAAASUVORK5CYII=",
+  "#6B2E1F": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGPI1pPHihiGlgQADNYuAQ3e6esAAAAASUVORK5CYII=",
+  "#0F4C4A": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGPg9/HCihiGlgQAD/gpQTHOUPMAAAAASUVORK5CYII=",
+  "#4A2A5E": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGPw0orDihiGlgQAfvQ0gdPq/nIAAAAASUVORK5CYII=",
+  "#3E4A1E": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOw85LDihiGlgQAP7gpgVPrJxEAAAAASUVORK5CYII=",
+  "#7A4E12": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOo8hPCihiGlgQAZgM2gVMuf8YAAAAASUVORK5CYII=",
+};
+
+function look(c) {
+  const insets = c.insets && typeof c.insets === "object" ? c.insets : {};
+  const caps = Array.isArray(c.caps) ? c.caps : [];
+  return { immersive: caps.includes("immersive") && c.device !== "tv", top: dp(insets.top) };
+}
+
+// ---- what a screen press loads ----
+function dayStation() {
+  const ids = stationsAvailable();
+  return ids.length ? ids[Math.floor(Date.now() / DAY_MS) % ids.length] : null;
+}
+
+const songOf = (s) => pick(s, SONG_FIELDS);
+const albumOf = (a) => ({ id: a.id, title: String(a.title || "").slice(0, 80), artist: String(a.artist || "").slice(0, 60) });
+const typedText = (e) => String(e.value || e.arg || (e.state && e.state.inputs && e.state.inputs.q) || "").replace(/\s+/g, " ").trim().slice(0, 200);
+const installedOf = (e) => !!(e.installed && e.installed[CLAUDIA]);
+const installAnswer = () => ({ go: { installPlugin: { repo: CLAUDIA } } });
+const RADIO_ASK = "Build my personal radio from what I have listened to recently.";
+
+// Without history, the most played albums of the music list: one song each.
+async function topSongs(n) {
+  const items = await listItems("music:top", 1, 6);
+  const opened = await mapLimit(items, 3, async (it) => {
+    try {
+      return songsOfItem(await itemOf(it.id))[0] || null;
+    } catch (e) {
+      return null;
+    }
+  });
+  return opened.filter(Boolean).slice(0, n);
+}
+
+function radioCard(mine, id) {
+  if (mine) {
+    const r = mine.recipe;
+    const name = r.name || "";
+    return { mine: true, ...tw(name || "Tu radio personal", name || "Your personal radio", "name"), ...tw(mine.explain || "Hecha con lo que escuchas. No se acaba.", mine.explain || "Made from what you listen to. It never ends.", "sub") };
+  }
+  const s = STATIONS[id];
+  return { id, name: s.name, nameEn: s.nameEn, sub: "Radio del día. No se acaba.", subEn: "Radio of the day. It never ends." };
+}
+
+// "Tu radio" comes from the saved recipe (no AI here) or the station of the day; "Canciones para ti" from that recipe.
+async function loadHome() {
+  const mine = myRadio();
+  const id = dayStation();
+  const recipe = mine ? mine.recipe : id ? STATIONS[id].recipe : null;
+  let songs = [];
+  let failed = false;
+  try {
+    if (recipe) songs = await songsOfRecipe(recipe, { count: 4 });
+  } catch (e) {
+    kino.log(`home recipe failed: ${e && e.message}`);
+  }
+  if (!songs.length) {
+    try {
+      songs = await topSongs(4);
+    } catch (e) {
+      kino.log(`home top failed: ${e && e.message}`);
+      failed = true;
+    }
+  }
+  if (failed && !songs.length) throw new Error("home failed");
+  return { radio: mine || id ? radioCard(mine, id) : null, songs: songs.slice(0, 4).map(songOf) };
+}
+
+async function openHome(state) {
+  try {
+    return { state: { tab: state.tab || "home", home: await loadHome(), error: false } };
+  } catch (e) {
+    kino.log(`home failed: ${e && e.message}`);
+    return { state: { tab: state.tab || "home", home: null, error: true } };
+  }
+}
+
+async function runSearch(text, toast) {
+  const answer = (results) => ({ state: { tab: "home", results, ai: null, error: false }, ...(toast ? { toast } : {}) });
+  try {
+    const found = await findSongs(text, { limit: 20 });
+    return answer({ q: text, songs: found.songs.map(songOf), albums: found.albums.slice(0, 8).map(albumOf) });
+  } catch (e) {
+    kino.log(`search failed: ${e && e.message}`);
+    return answer({ q: text, failed: true, songs: [], albums: [] });
+  }
+}
+
+// go.play's `id` only takes A-Za-z0-9._~- (a track ref has ":" and "/"), so the album's id goes there.
+const playOf = (song) => ({ go: { play: { ref: song.ref, kind: "music", ...(song.albumId ? { id: song.albumId } : {}), title: song.title } } });
+
+// The session `upNext` reads when the queue runs out: the played song first, then the rest as `pending`.
+function playSongs(kind, songs, recipe) {
+  const list = songs.slice(0, 30);
+  startSession({ kind, refs: list.map((s) => s.ref), pending: list.slice(1), at: Date.now(), ...(recipe ? { recipe } : {}) });
+  return playOf(list[0]);
+}
+
+async function playRecipe(recipe, toast, first) {
+  let songs = [];
+  try {
+    songs = await songsOfRecipe(recipe, { count: 20, avoid: first ? [first.ref] : [] });
+  } catch (e) {
+    kino.log(`radio failed: ${e && e.message}`);
+  }
+  if (first) songs = [first, ...songs];
+  const clean = cleanRecipe(recipe);
+  if (!songs.length || !clean) return { toast: tt("noMusic") };
+  return { ...playSongs("radio", songs, clean), ...(toast ? { toast } : {}) };
+}
+
+function songIn(state, ref) {
+  for (const k of ["home", "results", "ai"]) {
+    const s = state[k] && Array.isArray(state[k].songs) && state[k].songs.find((x) => x.ref === ref);
+    if (s) return s;
+  }
+  return null;
+}
+
+// The recipe of "Tu radio" for a press: the saved one under a day old, else ClaudIA (only here), else the old one or the day's station.
+async function radioRecipeNow(installed) {
+  const saved = myRadio();
+  if (saved && Date.now() - saved.at < DAY_MS) return { recipe: saved.recipe };
+  let toast;
+  if (installed && historyList().length) {
+    try {
+      const got = await askRecipe(RADIO_ASK, historyList());
+      if (got) {
+        saveMyRadio({ recipe: got.recipe, explain: got.explain, at: Date.now() });
+        return { recipe: got.recipe };
+      }
+    } catch (e) {
+      toast = aiFailure(e).toast;
+    }
+  }
+  const id = dayStation();
+  return { recipe: (saved && saved.recipe) || (id && STATIONS[id].recipe), toast: toast && { text: toast, textEn: toast } };
+}
+
+const SCREEN_TABS = ["home", "stations", "books", "mine"];
+
+export async function screenEvent(ev) {
+  const e = ev && typeof ev === "object" ? ev : {};
+  const state = e.state || {};
+  switch (e.name) {
+    case "open":
+    case "retry":
+      return openHome(state);
+    case "tab": {
+      const id = e.arg || e.value;
+      return SCREEN_TABS.includes(id) ? { state: { tab: id, results: null, ai: null } } : null;
+    }
+    case "search": {
+      const text = typedText(e);
+      return text ? runSearch(text) : { toast: tt("typeSomething") };
+    }
+    case "ask": {
+      const text = typedText(e);
+      if (!text) return { toast: tt("typeSomething") };
+      if (!installedOf(e)) return installAnswer();
+      let got = null;
+      let failure = null;
+      try {
+        got = await askRecipe(text, historyList());
+      } catch (err) {
+        failure = aiFailure(err);
+      }
+      if (failure && failure.install) return installAnswer();
+      const toast = () => { const m = failure ? failure.toast : t("aiFailed"); return { text: m, textEn: m }; };
+      if (!got) return runSearch(text, toast());
+      let songs = [];
+      try {
+        songs = await songsOfRecipe(got.recipe, { count: 8 });
+      } catch (err) {
+        kino.log(`ai songs failed: ${err && err.message}`);
+      }
+      if (!songs.length) return runSearch(text, toast());
+      const answer = { state: { tab: "home", results: null, error: false, ai: { q: text, explain: got.explain, recipe: got.recipe, songs: songs.map(songOf) } } };
+      if ((e.caps || []).includes("doorStream")) {
+        const prompt = `Explain in one or two short sentences, in the person's language, what music fits this request: ${text.slice(0, 300)}`;
+        answer.stream = { key: "aiText", door: { alias: "claudia", call: "askStream", arg: { prompt } }, done: "askDone" };
+      }
+      return answer;
+    }
+    case "askDone": {
+      const d = e.arg || e.value || {};
+      const said = d && !d.error && typeof d.text === "string" ? d.text.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 300) : "";
+      return said && state.ai ? { state: { ai: { ...state.ai, explain: said } } } : null;
+    }
+    case "playSong": {
+      const [list, i] = typeof e.arg === "string" ? e.arg.split(":") : [(e.arg || {}).list, (e.arg || {}).i]; // "home:2" from a tile, {list, i} too
+      const songs = (state[list] && state[list].songs) || [];
+      return songs[i] ? playSongs("list", songs.slice(i)) : null;
+    }
+    case "playMix":
+    case "radioMix": {
+      const ai = state.ai;
+      if (!ai || !ai.songs.length) return null;
+      return e.name === "playMix" ? playSongs("mix", ai.songs) : playSongs("radio", ai.songs, cleanRecipe(ai.recipe));
+    }
+    case "myRadio": {
+      const { recipe, toast } = await radioRecipeNow(installedOf(e));
+      return recipe ? playRecipe(recipe, toast) : { toast: tt("noMusic") };
+    }
+    case "renewRadio": {
+      if (!installedOf(e)) return installAnswer();
+      try {
+        const got = await askRecipe(RADIO_ASK, historyList());
+        if (!got) return { toast: { text: t("aiFailed"), textEn: t("aiFailed") } };
+        saveMyRadio({ recipe: got.recipe, explain: got.explain, at: Date.now() });
+        return { state: { home: { ...(state.home || { songs: [] }), radio: radioCard({ recipe: got.recipe, explain: got.explain }) } }, toast: tt("renewed") };
+      } catch (err) {
+        const f = aiFailure(err);
+        return f.install ? installAnswer() : { toast: { text: f.toast, textEn: f.toast } };
+      }
+    }
+    case "station": {
+      const s = STATIONS[e.arg];
+      return s ? playRecipe(s.recipe) : null;
+    }
+    case "songMenu": {
+      const song = songIn(state, e.arg);
+      if (!song) return null;
+      const saved = isFav(song.ref);
+      return { menu: { title: song.title.slice(0, 60), items: [
+        saved ? { ...tw("Quitar de Mi música", "Remove from My music", "label"), icon: "delete", onTap: { event: "unfav", arg: song.ref } } : { ...tw("Guardar en Mi música", "Save to My music", "label"), icon: "heart", onTap: { event: "fav", arg: song.ref } },
+        { ...tw("Ir al disco", "Go to the album", "label"), icon: "music", onTap: { event: "album", arg: song.albumId } },
+        { ...tw("Radio de esta canción", "Radio from this song", "label"), icon: "bolt", onTap: { event: "songRadio", arg: song.ref } },
+      ] } };
+    }
+    case "fav":
+    case "unfav": {
+      const song = songIn(state, e.arg);
+      if (e.name === "fav" && song) favAdd(song);
+      else if (e.name === "unfav") favRemove(e.arg);
+      else return null;
+      return { toast: tt(e.name === "fav" ? "faved" : "unfaved") };
+    }
+    case "album":
+      return typeof e.arg === "string" && VALID_ID.test(e.arg) ? { go: { title: { ref: "item:" + e.arg, kind: "music" } } } : null;
+    case "songRadio": {
+      const song = songIn(state, e.arg);
+      if (!song) return null;
+      try {
+        return await playRecipe(recipeOfItem(await itemOf(song.albumId)), null, song);
+      } catch (err) {
+        kino.log(`songRadio failed: ${err && err.message}`);
+        return { toast: tt("noMusic") };
+      }
+    }
+    default:
+      return null;
+  }
+}
+
+// ---- drawing ----
+const skeletons = () => ({ type: "Column", key: "skeleton", gap: 12, children: [
+  { type: "Skeleton", key: "skRadio", shape: "block", height: 120 },
+  { type: "Skeleton", key: "skStations", shape: "block", height: 96 },
+  { type: "Skeleton", key: "skLine1", shape: "line", lines: 2 },
+  { type: "Skeleton", key: "skLine2", shape: "line", lines: 2 },
+  { type: "Skeleton", key: "skLine3", shape: "line", lines: 2 },
+] });
+
+const heading = (key, es, en) => ({ type: "Text", key, style: "h5", bold: true, ...tw(es, en) });
+
+const clock = (secs) => (secs ? `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}` : "");
+
+function songRows(list, songs) {
+  return songs.map((s, i) => ({ type: "Row", key: `${list}-${i}`, crossAxisAlignment: "center", children: [
+    { type: "ListTile", key: `${list}-tile-${i}`, flex: 1, title: s.title, subtitle: [s.artist, s.album, s.year].filter(Boolean).join(" · ") || undefined,
+      leading: { type: "Icon", key: `${list}-disc-${i}`, name: "music", color: "primary" },
+      ...(s.secs ? { trailing: { type: "Text", key: `${list}-len-${i}`, text: clock(s.secs), color: "muted" } } : {}),
+      onTap: { event: "playSong", arg: `${list}:${i}` } },
+    { type: "IconButton", key: `${list}-more-${i}`, icon: "more_vert", ...tw("Más opciones", "More options", "labelText"), onPressed: { event: "songMenu", arg: s.ref } },
+  ] }));
+}
+
+function stationTile(id) {
+  const s = STATIONS[id];
+  const art = STATION_ART[s.color];
+  return { type: "Stack", key: "station-" + id, w: 160, h: 96, radius: "medium", background: "surfaceVariant", onTap: { event: "station", arg: id }, children: [
+    ...(art ? [{ type: "Image", key: "stationArt-" + id, url: art, fit: "cover", h: 96, alt: "", positioned: FILL }] : []),
+    { type: "Column", key: "stationText-" + id, gap: 4, positioned: { left: 12, right: 12, bottom: 12 }, children: [
+      { type: "Text", key: "stationTag-" + id, style: "label", ...tw(s.tag, s.tagEn) },
+      { type: "Text", key: "stationName-" + id, style: "h5", bold: true, maxLines: 2, ...tw(s.name, s.nameEn) },
+    ] },
+  ] };
+}
+
+function radioNode(radio) {
+  return { type: "Row", key: "radioCard", gap: 12, crossAxisAlignment: "center", padding: 16, radius: "large", background: "primary", children: [
+    { type: "Column", key: "radioText", flex: 1, gap: 4, children: [
+      { type: "Text", key: "radioTag", style: "label", bold: true, ...tw("TU RADIO · CLAUDIA", "YOUR RADIO · CLAUDIA") },
+      { type: "Text", key: "radioName", style: "h4", bold: true, maxLines: 2, ...tw(radio.name, radio.nameEn) },
+      { type: "Text", key: "radioSub", style: "caption", maxLines: 2, ...tw(radio.sub, radio.subEn) },
+    ] },
+    ...(radio.mine ? [{ type: "IconButton", key: "renew", icon: "refresh", ...tw("Renovar mi radio", "Renew my radio", "labelText"), onPressed: "renewRadio" }] : []),
+    { type: "IconButton", key: "playRadio", icon: "play", ...tw("Poner mi radio", "Play my radio", "labelText"), onPressed: "myRadio" },
+  ] };
+}
+
+function searchNodes(results) {
+  if (results.failed) return [{ type: "Column", key: "searchFailed", gap: 12, crossAxisAlignment: "center", padding: 16, children: [
+    { type: "errorState", key: "searchFailedState", icon: "warning", ...tw("No pudimos buscar", "We could not search", "title"), ...tw("Revisa tu conexión e inténtalo otra vez.", "Check your connection and try again.") },
+    { type: "ElevatedButton", key: "searchRetry", icon: "refresh", ...tw("Reintentar", "Try again", "labelText"), onPressed: { event: "search", arg: results.q } },
+  ] }];
+  const out = [];
+  if (results.songs.length) out.push(heading("songsTitle", "Canciones", "Songs"), ...songRows("results", results.songs));
+  else if (results.albums.length) out.push({ type: "Text", key: "noSong", color: "muted", ...tw("No encontré esa canción, pero estos discos coinciden:", "I couldn't find that song, but these albums match:") });
+  else out.push({ type: "emptyState", key: "noResults", icon: "search", ...tw("Sin resultados", "No results", "title"), ...tw("Prueba con otro título o artista.", "Try another title or artist.") });
+  if (results.albums.length) out.push(heading("albumsTitle", "Discos", "Albums"), ...results.albums.map((a, i) => ({
+    type: "ListTile", key: "album-" + i, title: a.title, subtitle: a.artist || undefined, leading: { type: "Icon", key: "albumIcon-" + i, name: "music" },
+    onTap: { event: "album", arg: a.id } })));
+  return out;
+}
+
+function aiNodes(ai) {
+  return [
+    { type: "Column", key: "aiCard", gap: 12, padding: 16, radius: "large", background: "primaryContainer", children: [
+      { type: "Text", key: "aiTag", style: "label", bold: true, ...tw("CLAUDIA", "CLAUDIA") },
+      { type: "Text", key: "aiText", text: ai.explain || "" },
+      { type: "Row", key: "aiButtons", gap: 8, children: [
+        { type: "ElevatedButton", key: "aiPlay", icon: "play", ...tw("Reproducir", "Play", "labelText"), onPressed: "playMix" },
+        { type: "Button", key: "aiRadio", variant: "secondary", icon: "bolt", ...tw("Radio sin fin", "Endless radio", "labelText"), onPressed: "radioMix" },
+      ] },
+    ] },
+    ...songRows("ai", ai.songs),
+  ];
+}
+
+function homeNodes(state) {
+  const { home, results, ai } = state;
+  if (results || ai) return [
+    { type: "TextButton", key: "clear", icon: "close", ...tw("Limpiar", "Clear", "labelText"), onPressed: { event: "tab", arg: "home" } },
+    ...(results ? searchNodes(results) : aiNodes(ai)),
+  ];
+  if (state.error) return [{ type: "Column", key: "homeFailed", gap: 12, crossAxisAlignment: "center", padding: 16, children: [
+    { type: "errorState", key: "homeFailedState", icon: "warning", ...tw("No pudimos cargar", "We could not load this", "title"), ...tw("Revisa tu conexión e inténtalo otra vez.", "Check your connection and try again.") },
+    { type: "ElevatedButton", key: "homeRetry", icon: "refresh", ...tw("Reintentar", "Try again", "labelText"), onPressed: "retry" },
+  ] }];
+  if (!home) return [skeletons()];
+  const ids = stationsAvailable();
+  return [
+    ...(home.radio ? [radioNode(home.radio)] : []),
+    ...(ids.length ? [heading("stationsTitle", "Estaciones", "Stations"), { type: "SingleChildScrollView", key: "stationsRow", direction: "horizontal", gap: 12, children: ids.map(stationTile) }] : []),
+    ...(home.songs.length ? [heading("forYouTitle", "Canciones para ti", "Songs for you"), ...songRows("home", home.songs)] : []),
+  ];
+}
+
+function otherTab(tab) {
+  const names = { stations: ["Estaciones", "Stations"], books: ["Audiolibros", "Audiobooks"], mine: ["Mi música", "My music"] }[tab];
+  return [{ type: "emptyState", key: "soon-" + tab, icon: "info", ...tw(names[0], names[1], "title"), ...tw("Muy pronto.", "Coming soon.") }];
+}
+
+function hello() {
+  const h = new Date().getHours();
+  return h < 6 ? ["Buenas noches", "Good night"] : h < 12 ? ["Buenos días", "Good morning"] : h < 19 ? ["Buenas tardes", "Good afternoon"] : ["Buenas noches", "Good evening"];
+}
+
+const NAV = [
+  { key: "home", icon: "home", ...tw("Inicio", "Home", "label") },
+  { key: "stations", icon: "bolt", ...tw("Estaciones", "Stations", "label") },
+  { key: "books", icon: "bookmark", ...tw("Audiolibros", "Audiobooks", "label") },
+  { key: "mine", icon: "heart", ...tw("Mi música", "My music", "label") },
+];
+
+export async function screen(c) {
+  const ctx = c && typeof c === "object" ? c : {};
+  const state = ctx.state || {};
+  const L = look(ctx);
+  const tab = SCREEN_TABS.includes(state.tab) ? state.tab : "home";
+  const [hi, hiEn] = hello();
+  const header = tab !== "home" ? [] : [
+    ...(L.immersive ? [{ type: "Row", key: "brand", gap: 8, crossAxisAlignment: "center", children: [
+      { type: "Icon", key: "logo", name: "music", color: "primary" },
+      { type: "Text", key: "brandName", style: "h4", bold: true, text: "Archive Audio" },
+    ] }] : []),
+    { type: "Text", key: "hello", color: "muted", ...tw(hi, hiEn) },
+    { type: "Text", key: "title", style: "h2", bold: true, ...tw("¿Qué quieres escuchar?", "What do you want to listen to?") },
+    { type: "Row", key: "searchRow", gap: 8, crossAxisAlignment: "center", children: [
+      { type: "TextField", key: "q", flex: 1, kind: "search", maxLength: 200, ...tw("Canción, artista o ambiente", "Song, artist or mood", "hintText"), onSubmitted: "search" },
+      { type: "ElevatedButton", key: "ask", icon: "magic", ...tw("IA", "AI", "labelText"), onPressed: "ask" },
+    ] },
+  ];
+  const body = tab === "home" ? homeNodes(state) : otherTab(tab);
+  return {
+    type: "Scaffold",
+    ...(L.immersive ? { immersive: true } : { appBar: {
+      type: "AppBar", mergeWithKinoBar: true, dense: true, divider: false,
+      leading: { type: "IconButton", key: "close", icon: "close", ...tw("Cerrar", "Close", "labelText"), onPressed: { go: { close: true } } },
+      ...tw("Archive Audio", "Archive Audio", "title"),
+    } }),
+    body: { type: "SingleChildScrollView", key: "page", children: [
+      { type: "Column", key: "pageBody", gap: 12, crossAxisAlignment: "stretch", padding: { top: L.immersive ? sp(L.top + 8) : 8, bottom: 16, start: 16, end: 16 }, children: [...header, ...body] },
+    ] },
+    bottomNavigationBar: { type: "NavigationBar", key: "nav", items: NAV, value: tab, onChanged: "tab" },
+  };
 }

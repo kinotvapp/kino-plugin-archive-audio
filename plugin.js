@@ -93,6 +93,8 @@ const TEXTS = {
     badCollection: "Escribe el identificador de una colección (por ejemplo, librivoxaudio) o su dirección en archive.org",
     emptyCollection: "Esa colección no existe o no tiene audio",
     screenSoon: "La pantalla de música llega pronto.",
+    aiFailed: "La IA no pudo responder ahora. Te muestro una búsqueda normal.",
+    aiInstall: "Instala ClaudIA para pedir música con IA.",
     autoplay: "Al terminar, seguir con música parecida",
   },
   en: {
@@ -112,6 +114,8 @@ const TEXTS = {
     badCollection: "Type an archive.org collection identifier (for example, librivoxaudio) or its address",
     emptyCollection: "That collection doesn't exist or has no audio",
     screenSoon: "The music screen is coming soon.",
+    aiFailed: "The AI couldn't answer right now. Here's a regular search.",
+    aiInstall: "Install ClaudIA to ask for music with AI.",
     autoplay: "When it ends, keep playing similar music",
   },
 };
@@ -800,4 +804,37 @@ export function recipeOfItem(item) {
     recipe.yearTo = recipe.yearFrom + 9;
   }
   return recipe;
+}
+
+// ---- 12. ClaudIA ----------------------------------------------------------------------------------------------
+
+// ClaudIA is optional: kino.plugins.call rejects with provider_missing when it is not installed.
+const RECIPE_SCHEMA = '{"name":"string","collections":"string[]","subjects":"string[]","creators":"string[]","yearFrom":"number?","yearTo":"number?","explain":"string"}';
+const RECIPE_SYSTEM =
+  'You build a "recipe" to search free and public-domain audio on archive.org. Allowed collections (use only these): ' +
+  '"78rpm" (old 78 rpm records, 1900-1950s), "netlabels" (free netlabel albums, 2000s+, often electronic), ' +
+  '"etree" (live concert recordings), "oldtimeradio" (old radio shows). subjects: up to 5 short English archive.org ' +
+  'subject words (jazz, blues, tango, bolero, classical, electronic, ambient, rock...). creators: up to 3 names. ' +
+  'yearFrom and yearTo are optional. explain: one or two sentences for the person, in their language.';
+
+export async function askRecipe(request, history) {
+  // Privacy: only title and artist of the last 20 songs ever leave the plugin.
+  const heard = (Array.isArray(history) ? history : []).slice(0, 20).map((h) => ({ title: String((h && h.title) || ""), artist: String((h && h.artist) || "") }));
+  const prompt = `Request: ${String(request || "").slice(0, 300)}` + (heard.length ? `\nRecently played: ${JSON.stringify(heard)}` : "");
+  const language = String(kino.lang || "").toLowerCase().startsWith("es") ? "es" : "en";
+  const res = await kino.plugins.call("claudia", "askJson", { prompt, system: RECIPE_SYSTEM, schema: RECIPE_SCHEMA, language, maxTokens: 400 });
+  let raw;
+  try {
+    raw = JSON.parse(res && res.json);
+  } catch (e) {
+    return null;
+  }
+  const recipe = cleanRecipe(raw);
+  if (!recipe) return null;
+  const explain = String((raw && raw.explain) || "").replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 300);
+  return { recipe, explain };
+}
+
+export function aiFailure(e) {
+  return e && e.code === "provider_missing" ? { toast: t("aiInstall"), install: true } : { toast: t("aiFailed") };
 }

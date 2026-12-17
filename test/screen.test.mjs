@@ -364,3 +364,17 @@ test("My music: a friendly empty state, then the saved songs and albums, and unf
   assert.deepEqual(tv.dropped, []);
   assert.equal(ofType(tv.tree, "titleCard").length, 2);
 });
+
+test("unfav and fav answer a state patch so the screen is drawn again", async () => {
+  const t = await setup();
+  t.kino.storage.set("fav1", JSON.stringify({ songs: FAV_SONGS, albums: [] }));
+  const st = state({ tab: "mine" });
+  const un = await t.send("unfav", { arg: FAV_SONGS[0].ref, state: st });
+  assert.deepEqual(un.dropped, []);
+  assert.ok(un.answer.state && un.answer.toast);
+  const drawn = await t.draw({ state: state({ tab: "mine", ...un.answer.state }) });
+  assert.ok(!has(drawn.tree, /Song A/) && has(drawn.tree, /Song B/));
+  const found = await t.send("search", { arg: "Caruso" });
+  const fav = await t.send("fav", { arg: found.answer.state.results.songs[0].ref, state: state(found.answer.state) });
+  assert.ok(fav.answer.state && fav.answer.toast);
+});

@@ -1299,7 +1299,7 @@ export async function screenEvent(ev) {
       if (e.name === "fav" && song) favAdd(song);
       else if (e.name === "unfav") favRemove(e.arg);
       else return null;
-      return { toast: tt(e.name === "fav" ? "faved" : "unfaved") };
+      return { state: { favRev: (state.favRev || 0) + 1 }, toast: tt(e.name === "fav" ? "faved" : "unfaved") }; // the patch makes Kino draw again
     }
     case "album":
       return typeof e.arg === "string" && VALID_ID.test(e.arg) ? { go: { title: { ref: "item:" + e.arg, kind: "music" } } } : null;

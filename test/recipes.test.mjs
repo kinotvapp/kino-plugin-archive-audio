@@ -79,3 +79,28 @@ test("recipeOfItem of a 1947 78rpm with subject jazz", async () => {
   assert.deepEqual({ collections: r.collections, subjects: r.subjects, yearFrom: r.yearFrom, yearTo: r.yearTo }, { collections: ["78rpm"], subjects: ["jazz"], yearFrom: 1940, yearTo: 1949 });
   assert.equal(p.recipeOfItem({ title: "d", collections: ["78rpm"], subjects: [], year: 0 }).yearFrom, undefined);
 });
+
+test("a seed landing on an empty page falls back to page 1", async () => {
+  const { fetchImpl, asked } = fakeArchive({ search: (q, params) => (params.get("page") === "1" ? [doc("NS050", "X", "Y", ["netlabels"])] : []), items: { NS050 } });
+  const p = await plugin({ fetchImpl });
+  const songs = await p.songsOfRecipe(p.cleanRecipe({ collections: ["netlabels"] }), { seed: 4 });
+  assert.ok(songs.length > 0);
+  assert.equal(asked.filter((u) => u.includes("advancedsearch")).length, 2);
+  assert.ok((await p.songsOfRecipe(p.cleanRecipe({ collections: ["netlabels"] }), { seed: NaN })).length > 0);
+});
+
+test("songsOfRecipe with no valid collection asks nothing", async () => {
+  const { fetchImpl, asked } = fakeArchive({ search: () => [] });
+  const p = await plugin({ fetchImpl });
+  assert.deepEqual(await p.songsOfRecipe({ collections: [] }), []);
+  assert.deepEqual(await p.songsOfRecipe({ collections: ["librivoxaudio"] }), []);
+  assert.deepEqual(await p.songsOfRecipe(p.recipeOfItem({ title: "t", collections: ["x"], subjects: [] })), []);
+  assert.equal(asked.length, 0);
+});
+
+test("a string year never reaches the query", async () => {
+  const p = await plugin();
+  const q = p.recipeQuery({ collections: ["78rpm"], yearFrom: '1940" OR x', yearTo: "1949" });
+  assert.ok(!q.includes("OR x") && q.includes("[1940 TO 1949]"));
+  assert.equal(p.recipeQuery({ collections: [] }), null);
+});

@@ -758,7 +758,9 @@ export function stationsAvailable() {
 }
 
 // The recipe is already clean here; quotes come only from this function, around cleaned words.
-export function recipeQuery(recipe) {
+export function recipeQuery(raw) {
+  const recipe = cleanRecipe(raw); // idempotent; null when nothing searchable is left
+  if (!recipe) return null;
   const extra = [];
   const any = (field, list) => list.length && extra.push(`${field}:(${list.map((x) => `"${x}"`).join(" OR ")})`);
   any("subject", recipe.subjects || []);
@@ -770,7 +772,12 @@ export function recipeQuery(recipe) {
 // Songs for a recipe: a few per album (so one album never fills the queue), none in `avoid`. `seed` picks another page
 // of results each time. Albums are opened 4 at a time until `count` is reached; 1 search + at most 50 albums.
 export async function songsOfRecipe(recipe, { count = 20, avoid = [], seed = 0 } = {}) {
-  const docs = await searchDocs(recipeQuery(recipe), { rows: 50, page: 1 + (Math.abs(seed) % 5) });
+  const r = cleanRecipe(recipe);
+  if (!r) return [];
+  const query = recipeQuery(r);
+  const page = 1 + (Math.floor(Math.abs(Number(seed) || 0)) % 5);
+  let docs = await searchDocs(query, { rows: 50, page });
+  if (!docs.length && page > 1) docs = await searchDocs(query, { rows: 50, page: 1 }); // narrow recipes have few pages
   const skip = new Set(avoid);
   const songs = [];
   for (let i = 0; i < docs.length && songs.length < count; i += 4) {

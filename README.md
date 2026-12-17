@@ -101,7 +101,7 @@ node such as `dn601307.us.archive.org`, and a wildcard does not cover its own ba
 
 - **Never cache a localized text.** The cache holds archive.org's own titles and nothing translated; "Capítulo 3" or
   "Episode 7" is written per call in the person's language (`kino.lang`), so switching Kino's language never shows
-  yesterday's. The cache key is versioned (`meta1:`): a release that changes what is cached bumps it.
+  yesterday's. The cache key is versioned (`meta2:`): a release that changes what is cached bumps it.
 - **An error sentence Kino will show.** Kino hides a `userMessage` that names a domain or the app and shows its own
   generic line instead: "El archivo no responde ahora", never "archive.org no responde". The kit's `run.mjs` prints
   what the person reads; `test/quirks.test.mjs` checks every sentence with the kit's `shownSentence`.
@@ -150,8 +150,8 @@ podcast plugin for Kino with you, even if you cannot program.
 
 ```text
 You are going to write a Kino plugin for music or podcasts: a public GitHub repository with kino-plugin.json and
-one JavaScript ES module (plugin.js) that the Kino app runs in a QuickJS sandbox, using SDK apiVersion 8 (items
-of kind "music" and "podcast", Kino 0.9.54 or newer).
+one JavaScript ES module (plugin.js) that the Kino app runs in a QuickJS sandbox, using SDK apiVersion 35 (the music and podcast kinds arrive at apiVersion 8; 35 adds the screen and queue; items
+of kind "music" and "podcast", Kino 0.9.94 or newer).
 
 I may not know how to program. Explain each step in plain words, run the commands yourself (tell me first which
 one and why), ask me before anything that cannot be undone (deleting, publishing, pushing to GitHub) and, when I
@@ -180,7 +180,7 @@ What I want:
 - My GitHub user: <<< e.g. my-user >>>
 
 Rules on top of AGENTS.md:
-- "apiVersion": 8. An album, playlist or single track is "music"; a podcast, audiobook or radio show is
+- "apiVersion": 35 (music and podcast kinds need 8 at least; 35 is what screen and queue need). An album, playlist or single track is "music"; a podcast, audiobook or radio show is
   "podcast". With the "episodes" capability, episodes(ref) must answer for every audio item, even a single track
   (one entry). Put the artist or host in "artist".
 - Every text the person reads goes in Spanish and English, chosen by kino.lang.
@@ -191,8 +191,8 @@ Rules on top of AGENTS.md:
 
 ```text
 Vas a escribir un plugin de Kino para música o podcasts: un repositorio público de GitHub con kino-plugin.json y
-un módulo JavaScript (plugin.js) que la app Kino ejecuta en un sandbox QuickJS, con el SDK apiVersion 8 (elementos
-de tipo "music" y "podcast", Kino 0.9.54 o más nuevo).
+un módulo JavaScript (plugin.js) que la app Kino ejecuta en un sandbox QuickJS, con el SDK apiVersion 35 (los tipos music y podcast llegan en apiVersion 8; el 35 agrega pantalla y cola; elementos
+de tipo "music" y "podcast", Kino 0.9.94 o más nuevo).
 
 Puede que yo no sepa programar. Explícame cada paso con palabras sencillas, ejecuta tú los comandos (dime antes
 cuál y para qué), pregúntame antes de cualquier cosa que no se pueda deshacer (borrar, publicar, subir a GitHub)
@@ -222,7 +222,7 @@ Lo que quiero:
 - Mi usuario de GitHub: <<< p. ej. mi-usuario >>>
 
 Reglas además de AGENTS.md:
-- "apiVersion": 8. Un álbum, una lista o una canción suelta es "music"; un podcast, un audiolibro o un programa
+- "apiVersion": 35 (los tipos music y podcast piden 8 como mínimo; 35 es lo que piden la pantalla y la cola). Un álbum, una lista o una canción suelta es "music"; un podcast, un audiolibro o un programa
   de radio es "podcast". Con la capacidad "episodes", episodes(ref) debe responder para todo elemento de audio,
   incluso una canción suelta (una sola entrada). Pon el artista o el presentador en "artist".
 - Todo texto que lee la persona va en español y en inglés, elegido por kino.lang.

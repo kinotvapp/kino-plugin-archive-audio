@@ -9,14 +9,14 @@ test("opening an album and then playing it asks archive.org for its metadata onc
   await p.episodes("item:NS050");
   await p.resolve("track:NS050/01-NS050-Multi-Panel_Christmas-With-Mr-Rice.mp3");
   assert.equal(asked.filter((u) => u.includes("/metadata/NS050")).length, 1);
-  assert.deepEqual(p.kino.storage.keys(), ["meta1:NS050"]);
+  assert.deepEqual(p.kino.storage.keys(), ["meta2:NS050"]);
 });
 
 test("a cached audiobook follows a change of Kino's language: titles are never cached", async () => {
   const { fetchImpl } = fakeArchive({ items: { alice_in_wonderland_librivox: ALICE } });
   const es = await plugin({ fetchImpl });
   await es.episodes("item:alice_in_wonderland_librivox");
-  const stored = es.kino.storage.get("meta1:alice_in_wonderland_librivox");
+  const stored = es.kino.storage.get("meta2:alice_in_wonderland_librivox");
   globalThis.kino = { ...es.kino, lang: "en-US" };
   try {
     assert.deepEqual((await es.episodes("item:alice_in_wonderland_librivox")).episodes.map((e) => e.title), ["Chapter 1", "Chapter 2"]);
@@ -32,7 +32,7 @@ test("a 600-episode show is listed and played but not cached, and storage never 
   const p = await plugin({ fetchImpl });
   const out = await p.episodes("item:OTRR_Gunsmoke_Singles");
   assert.equal(out.episodes.length, 600);
-  assert.equal(p.kino.storage.get("meta1:OTRR_Gunsmoke_Singles"), null);
+  assert.equal(p.kino.storage.get("meta2:OTRR_Gunsmoke_Singles"), null);
 });
 
 test("when storage is full the oldest album is evicted to make room", async () => {
@@ -42,8 +42,8 @@ test("when storage is full the oldest album is evicted to make room", async () =
   const p = await plugin({ fetchImpl });
   for (let i = 0; i < 120; i++) await p.episodes(`item:album-${i}`);
   const keys = p.kino.storage.keys();
-  assert.ok(keys.includes("meta1:album-119"), "the newest album is cached");
-  assert.ok(!keys.includes("meta1:album-0"), "the oldest album was evicted");
+  assert.ok(keys.includes("meta2:album-119"), "the newest album is cached");
+  assert.ok(!keys.includes("meta2:album-0"), "the oldest album was evicted");
 });
 
 test("the status line counts the cached albums, and Vaciar caché empties only the cache", async () => {

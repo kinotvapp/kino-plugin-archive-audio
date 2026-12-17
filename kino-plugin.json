@@ -1,8 +1,8 @@
 {
   "id": "archive-audio",
   "name": "Internet Archive Audio",
-  "version": "1.0.0",
-  "apiVersion": 8,
+  "version": "2.0.0",
+  "apiVersion": 35,
   "entry": "plugin.js",
   "description": "Música libre, conciertos en vivo, audiolibros y radio antigua de archive.org",
   "author": "kinotvapp",
@@ -17,7 +17,9 @@
     "browse",
     "episodes",
     "resolve",
-    "download"
+    "download",
+    "screen",
+    "queue"
   ],
   "color": "#2EC4B6",
   "icon": "icon.png",
@@ -95,6 +97,13 @@
       "default": true
     },
     {
+      "key": "autoplay",
+      "label": "Al terminar, seguir con música parecida",
+      "labelEn": "When it ends, keep playing similar music",
+      "type": "toggle",
+      "default": true
+    },
+    {
       "key": "extraCollection",
       "label": "Colección extra",
       "type": "text",
@@ -121,5 +130,23 @@
   "signature": {
     "authorKey": "82b87b938e0a95b142467c815a8823cb54310a13a828c3c4c77b1eda43294ae6",
     "value": "d2be22dae23756ce0944ebb2048ea7cb481108b1b90230708c33fc438ff554e9efd59dd55d5ed8817823d205989e68c233c932f8658149b5fdf453e54282f309"
-  }
+  },
+  "screen": {
+    "label": "Archive Audio",
+    "icon": "music",
+    "menuOpens": "screen"
+  },
+  "consumes": {
+    "claudia": {
+      "repo": "xuper-plugin/kino-plugin-claudia",
+      "door": "ai",
+      "calls": [
+        "askJson",
+        "askStream"
+      ]
+    }
+  },
+  "recommends": [
+    "xuper-plugin/kino-plugin-claudia"
+  ]
 }

@@ -2,13 +2,13 @@
 
 The reference **audio** plugin for [Kino](https://github.com/kinotvapp/kino-light): free music, live concerts,
 audiobooks and old-time radio from the [Internet Archive](https://archive.org), as Kino's `music` and `podcast` items
-(SDK `apiVersion` 8, Kino 0.9.54 or newer). One manifest, one JavaScript file, no build step. Read `plugin.js` top to
+(version 2.0.0, SDK `apiVersion` 35, Kino 0.9.94 or newer). One manifest, one JavaScript file, no build step. Read `plugin.js` top to
 bottom: it is written to be copied. The video reference is
 [`kinotvapp/kino-plugin-archive`](https://github.com/kinotvapp/kino-plugin-archive).
 
 ## What it looks like
 
-Kino 0.9.54 on a phone (Redmi Note 9 Pro), with this plugin installed:
+Kino 0.9.54 on a phone (Redmi Note 9 Pro), with this plugin installed. These screenshots show 1.0.0 (the generic Audio section); new ones for the 2.0.0 screen are pending.
 
 <table>
   <tr>
@@ -38,6 +38,9 @@ Kino 0.9.54 on a phone (Redmi Note 9 Pro), with this plugin installed:
 | `download` | Declarative: Kino saves what `resolve` returns (progressive audio), on phones. |
 | `section` | Its own "Audio" section: tabs Música, Conciertos, Audiolibros and Radio, two or three rows each, and today's pick (the day number chooses it, so everyone sees the same one all day). |
 | `categories` | Genre tiles in Kino's Categorías (jazz, classical, electronic, live rock, blues, radio sci-fi and mystery, poetry, children's stories). A genre with nothing in it, or one archive.org fails to answer, is not offered. |
+| `screen` | Its own immersive screen, on top of the generic section (which stays as a fallback). Search **songs** by name: free text finds the albums, the plugin opens the first ones and lists the tracks whose title matches, then the albums. An **IA** button asks ClaudIA. **Tu radio** (an endless radio from your recent listening, or the Radio del día), a row of **Estaciones** (fixed recipes, no AI), **Canciones para ti**, and tabs Inicio, Estaciones, Audiolibros and Mi música (on TV the tabs go on top). Each song has a menu: save, go to the album, save the album, radio of this song (built from the song's album, no AI). |
+| `queue` | `upNext` keeps the music going when Kino's queue ends: a list continues with the rest of that list and then similar music; an album opened from Kino continues with similar music; a ClaudIA mix plays and stops; a radio or station never stops. It **never calls the AI**. `playerEvent` keeps a music-only listening history (not audiobooks or old-time radio). |
+| ClaudIA (optional) | The manifest `consumes` ClaudIA's `ai` door (`askJson`, `askStream`) and `recommends` it, but never `bundles` it: without ClaudIA everything works and the IA button offers to install it. It is called only from the person's own tap (IA, Tu radio when it has to be renewed, renew the radio), never when opening the screen, in `upNext` or on a timer. The listening history (at most 20 title + artist pairs) is sent only to build Tu radio; the IA button sends just what the person typed. Its answer is a recipe validated against a whitelist of collections and short cleaned texts. |
 | `settingsStatus`, `action` | The cache's status line and the "Vaciar caché" button. |
 | `validateSettings` | Checks the extra collection exists and holds audio before Kino saves the form. |
 
@@ -82,7 +85,12 @@ Every query ends in `mediatype:(audio OR etree)`: concert items are `etree`, not
 | Idioma de los audiolibros | Narrows LibriVox only: Spanish, English, Italian or Portuguese (French and German have almost nothing). |
 | Conciertos en vivo | Off removes `etree` everywhere: search, Home, the Conciertos tab and the live-rock tile. |
 | Colección extra | An archive.org collection identifier or its `https://archive.org/details/<id>` address. It is a `text` setting, not a `url` one: a `url` setting adds a host, and archive.org is already declared. Its items take their kind from their own collections (a LibriVox item is a podcast), and are music otherwise. |
+| Al terminar, seguir con música parecida (`autoplay`) | On by default. Off: `upNext` only hands over lists and radios the person asked for; anything else stops at the end. |
 | Estado / Vaciar caché | How many albums the cache holds, and a button to empty it (with a confirmation). |
+
+## Storage
+
+`kino.storage` holds, besides the `meta2:` album cache, four keys of its own: `hist1` (listening history), `fav1` (Mi música), `sess1` (the playback session `upNext` follows) and `radio1` (the last ClaudIA recipe: Tu radio). "Vaciar caché" empties only the album cache, never these.
 
 ## Hosts, and why `*.archive.org`
 
@@ -93,7 +101,7 @@ node such as `dn601307.us.archive.org`, and a wildcard does not cover its own ba
 
 - **Never cache a localized text.** The cache holds archive.org's own titles and nothing translated; "Capítulo 3" or
   "Episode 7" is written per call in the person's language (`kino.lang`), so switching Kino's language never shows
-  yesterday's. The cache key is versioned (`meta1:`): a release that changes what is cached bumps it.
+  yesterday's. The cache key is versioned (`meta2:`): a release that changes what is cached bumps it.
 - **An error sentence Kino will show.** Kino hides a `userMessage` that names a domain or the app and shows its own
   generic line instead: "El archivo no responde ahora", never "archive.org no responde". The kit's `run.mjs` prints
   what the person reads; `test/quirks.test.mjs` checks every sentence with the kit's `shownSentence`.
@@ -118,6 +126,8 @@ node such as `dn601307.us.archive.org`, and a wildcard does not cover its own ba
 | `migrate` | Nothing to move yet. It would be needed if a future version changed the shape of its refs (`item:`, `track:`). |
 | Skipping LibriVox's spoken disclaimer | Its length varies and archive.org does not publish it; a guessed `skip` would be false data. |
 | `browser`, request `signing`, `streamHosts`, `secrets` | archive.org is open: no pages to render, nothing to sign, no keys. |
+| A player slot button on the music player, a home widget, a queue panel | Left for a later version (`playerSlot` needs apiVersion 38). |
+| Its own album page or player | The album page and the player are Kino's. |
 | Marketplace `categories` | The manifest field has no music or podcast value yet, so it is left out. |
 
 ## Test it
@@ -140,8 +150,8 @@ podcast plugin for Kino with you, even if you cannot program.
 
 ```text
 You are going to write a Kino plugin for music or podcasts: a public GitHub repository with kino-plugin.json and
-one JavaScript ES module (plugin.js) that the Kino app runs in a QuickJS sandbox, using SDK apiVersion 8 (items
-of kind "music" and "podcast", Kino 0.9.54 or newer).
+one JavaScript ES module (plugin.js) that the Kino app runs in a QuickJS sandbox, using SDK apiVersion 35 (the music and podcast kinds arrive at apiVersion 8; 35 adds the screen and queue; items
+of kind "music" and "podcast", Kino 0.9.94 or newer).
 
 I may not know how to program. Explain each step in plain words, run the commands yourself (tell me first which
 one and why), ask me before anything that cannot be undone (deleting, publishing, pushing to GitHub) and, when I
@@ -170,7 +180,7 @@ What I want:
 - My GitHub user: <<< e.g. my-user >>>
 
 Rules on top of AGENTS.md:
-- "apiVersion": 8. An album, playlist or single track is "music"; a podcast, audiobook or radio show is
+- "apiVersion": 35 (music and podcast kinds need 8 at least; 35 is what screen and queue need). An album, playlist or single track is "music"; a podcast, audiobook or radio show is
   "podcast". With the "episodes" capability, episodes(ref) must answer for every audio item, even a single track
   (one entry). Put the artist or host in "artist".
 - Every text the person reads goes in Spanish and English, chosen by kino.lang.
@@ -181,8 +191,8 @@ Rules on top of AGENTS.md:
 
 ```text
 Vas a escribir un plugin de Kino para música o podcasts: un repositorio público de GitHub con kino-plugin.json y
-un módulo JavaScript (plugin.js) que la app Kino ejecuta en un sandbox QuickJS, con el SDK apiVersion 8 (elementos
-de tipo "music" y "podcast", Kino 0.9.54 o más nuevo).
+un módulo JavaScript (plugin.js) que la app Kino ejecuta en un sandbox QuickJS, con el SDK apiVersion 35 (los tipos music y podcast llegan en apiVersion 8; el 35 agrega pantalla y cola; elementos
+de tipo "music" y "podcast", Kino 0.9.94 o más nuevo).
 
 Puede que yo no sepa programar. Explícame cada paso con palabras sencillas, ejecuta tú los comandos (dime antes
 cuál y para qué), pregúntame antes de cualquier cosa que no se pueda deshacer (borrar, publicar, subir a GitHub)
@@ -212,7 +222,7 @@ Lo que quiero:
 - Mi usuario de GitHub: <<< p. ej. mi-usuario >>>
 
 Reglas además de AGENTS.md:
-- "apiVersion": 8. Un álbum, una lista o una canción suelta es "music"; un podcast, un audiolibro o un programa
+- "apiVersion": 35 (los tipos music y podcast piden 8 como mínimo; 35 es lo que piden la pantalla y la cola). Un álbum, una lista o una canción suelta es "music"; un podcast, un audiolibro o un programa
   de radio es "podcast". Con la capacidad "episodes", episodes(ref) debe responder para todo elemento de audio,
   incluso una canción suelta (una sola entrada). Pon el artista o el presentador en "artist".
 - Todo texto que lee la persona va en español y en inglés, elegido por kino.lang.

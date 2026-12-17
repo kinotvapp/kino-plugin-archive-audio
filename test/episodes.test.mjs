@@ -8,11 +8,10 @@ import { ALICE, CARUSO, NO_AUDIO, NS050, OAR, TWO_DISCS } from "./fixtures.mjs";
 const items = { NS050, alice_in_wonderland_librivox: ALICE, "oar2006-01-14.mix.flac16": OAR, Caruso_part1: CARUSO, "two-discs-album": TWO_DISCS, "scans-only": NO_AUDIO };
 const archive = () => fakeArchive({ items });
 
-test("Kino accepts the manifest at apiVersion 8 with archive.org and *.archive.org", async () => {
+test("Kino accepts the manifest with archive.org and *.archive.org", async () => {
   const r = await validate(root);
   assert.deepEqual(r.problems, []);
   const m = JSON.parse(readFileSync(join(root, "kino-plugin.json"), "utf8"));
-  assert.equal(m.apiVersion, 8);
   assert.deepEqual(m.hosts, ["archive.org", "*.archive.org"]);
 });
 

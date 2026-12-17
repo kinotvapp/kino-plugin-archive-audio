@@ -1,7 +1,7 @@
 {
   "id": "archive-audio",
-  "name": "Internet Archive Audio",
-  "version": "2.0.0",
+  "name": "Archive Music",
+  "version": "2.0.1",
   "apiVersion": 35,
   "entry": "plugin.js",
   "description": "Música libre, conciertos en vivo, audiolibros y radio antigua de archive.org",
@@ -38,7 +38,7 @@
   "settings": [
     {
       "key": "about",
-      "label": "Internet Archive Audio",
+      "label": "Archive Music",
       "type": "section",
       "hint": "Música libre, conciertos en vivo, audiolibros y radio antigua de archive.org: de dominio público o con licencia libre."
     },
@@ -129,12 +129,20 @@
   ],
   "signature": {
     "authorKey": "82b87b938e0a95b142467c815a8823cb54310a13a828c3c4c77b1eda43294ae6",
-    "value": "eea0263573f891544211b02b084e29f0428e99256054ed08807ee56b64e48e56bbb811f5020246586d4679faf6a4a6615e1b103121272f84ed9748d0de59de01"
+    "value": "a9ee402e36f6e7a1777e28ebcfb07443925504fb5dd96f801788223c8bedbba9a030bad2ecc39d08a6459c9cc6a3cd8c98824de8fb54fcb337ca2c096d6ec30c"
   },
   "screen": {
-    "label": "Archive Audio",
+    "label": "Archive Music",
     "icon": "music",
-    "menuOpens": "screen"
+    "menuOpens": "screen",
+    "opensFrom": [
+      "menu",
+      "settings"
+    ],
+    "settingsButton": {
+      "label": "Abrir Archive Music",
+      "labelEn": "Open Archive Music"
+    }
   },
   "consumes": {
     "claudia": {

@@ -1,6 +1,6 @@
 // @ts-check
 /// <reference path="./kino.d.ts" />
-// Kino plugin: Internet Archive Audio -- free music, live concerts, audiobooks and old-time radio from archive.org.
+// Kino plugin: Archive Music -- free music, live concerts, audiobooks and old-time radio from archive.org.
 // The reference audio plugin (apiVersion 35). Read it top to bottom:
 //   1. archive.org client   2. texts   3. collections and lists   4. the tracks of an item   5. metadata cache
 //   6. search   7. home and browse   8. section and categories   9. episodes and resolve   10. settings form
@@ -1531,7 +1531,7 @@ export async function screen(c) {
   const header = tab !== "home" ? [] : [
     ...(L.immersive ? [{ type: "Row", key: "brand", gap: 8, crossAxisAlignment: "center", children: [
       { type: "Icon", key: "logo", name: "music", color: "primary" },
-      { type: "Text", key: "brandName", style: "h4", bold: true, text: "Archive Audio" },
+      { type: "Text", key: "brandName", style: "h4", bold: true, text: "Archive Music" },
     ] }] : []),
     { type: "Text", key: "hello", color: "muted", ...tw(hi, hiEn) },
     { type: "Text", key: "title", style: "h2", bold: true, ...tw("¿Qué quieres escuchar?", "What do you want to listen to?") },
@@ -1553,11 +1553,11 @@ export async function screen(c) {
     type: "Scaffold",
     body: { type: "Column", key: "tvPage", crossAxisAlignment: "stretch", children: [
       { type: "Row", key: "tvNav", gap: 8, crossAxisAlignment: "center", padding: { top: 8, bottom: 0, start: 48, end: 48 }, children: [
-        { type: "Text", key: "tvName", style: "h4", maxLines: 1, text: "Archive Audio" },
+        { type: "Text", key: "tvName", style: "h4", maxLines: 1, text: "Archive Music" },
         { type: "TabBar", key: "tvTabs", flex: 1, divider: false, value: tab, onChanged: press("tab"), tabs: NAV.map((n) => ({ value: n.key, label: n.label, labelEn: n.labelEn })) },
       ] },
       ...(L.focus && tab !== "books" ? [{ type: "Column", key: "tvFocus", padding: { top: 0, bottom: 0, start: 48, end: 48 }, children: [
-        { type: "Text", key: "focusTitle", style: "h3", bold: true, maxLines: 1, focusSlot: "title", text: "Archive Audio" },
+        { type: "Text", key: "focusTitle", style: "h3", bold: true, maxLines: 1, focusSlot: "title", text: "Archive Music" },
         { type: "Text", key: "focusSub", color: "muted", maxLines: 1, focusSlot: "subtitle", ...tw("Música libre del archivo", "Free music from the archive") },
       ] }] : []),
       page,
@@ -1568,7 +1568,7 @@ export async function screen(c) {
     ...(L.immersive ? { immersive: true } : { appBar: {
       type: "AppBar", mergeWithKinoBar: true, dense: true, divider: false,
       leading: { type: "IconButton", key: "close", icon: "close", ...tw("Cerrar", "Close", "labelText"), onPressed: { go: { close: true } } },
-      ...tw("Archive Audio", "Archive Audio", "title"),
+      ...tw("Archive Music", "Archive Music", "title"),
     } }),
     body: page,
     bottomNavigationBar: { type: "NavigationBar", key: "nav", items: NAV, value: tab, onChanged: press("tab") },

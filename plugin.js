@@ -1044,7 +1044,8 @@ const STATION_ART = {
 function look(c) {
   const insets = c.insets && typeof c.insets === "object" ? c.insets : {};
   const caps = Array.isArray(c.caps) ? c.caps : [];
-  return { immersive: caps.includes("immersive") && c.device !== "tv", top: dp(insets.top) };
+  const tv = c.device === "tv";
+  return { tv, focus: tv && caps.includes("focusDetails"), immersive: caps.includes("immersive") && !tv, top: dp(insets.top) };
 }
 
 // ---- what a screen press loads ----
@@ -1151,6 +1152,8 @@ async function playRecipe(recipe, toast, first) {
 }
 
 function songIn(state, ref) {
+  const saved = favList().songs.find((x) => x.ref === ref);
+  if (saved) return saved;
   for (const k of ["home", "results", "ai"]) {
     const s = state[k] && Array.isArray(state[k].songs) && state[k].songs.find((x) => x.ref === ref);
     if (s) return s;
@@ -1180,6 +1183,26 @@ async function radioRecipeNow(installed) {
 
 const SCREEN_TABS = ["home", "stations", "books", "mine"];
 
+// Audiolibros: three of the plugin's own lists as Kino title rows. Loaded only in a tab press, never with the AI.
+const BOOK_ROWS = [
+  ["books:top", "Audiolibros más escuchados", "Most listened audiobooks"],
+  ["books:new", "Audiolibros nuevos", "New audiobooks"],
+  ["radio:top", "Radio antigua", "Old-time radio"],
+];
+
+async function loadBooks() {
+  const rows = (await mapLimit(BOOK_ROWS, 3, async ([ref, title, titleEn]) => {
+    try {
+      const items = (await listItems(ref, 1, 12)).map((i) => pick(i, ["id", "ref", "title", "kind", "poster"]));
+      return items.length ? { ref, title, titleEn, items } : null;
+    } catch (err) {
+      kino.log(`books ${ref} failed: ${err && err.message}`);
+      return null;
+    }
+  })).filter(Boolean);
+  return { state: { tab: "books", results: null, ai: null, books: rows.length ? rows : null, booksError: !rows.length } };
+}
+
 export async function screenEvent(ev) {
   const e = ev && typeof ev === "object" ? ev : {};
   const state = e.state || {};
@@ -1189,7 +1212,8 @@ export async function screenEvent(ev) {
       return openHome(state);
     case "tab": {
       const id = e.arg || e.value;
-      return SCREEN_TABS.includes(id) ? { state: { tab: id, results: null, ai: null } } : null;
+      if (!SCREEN_TABS.includes(id)) return null;
+      return id === "books" && !state.books ? loadBooks() : { state: { tab: id, results: null, ai: null } };
     }
     case "search": {
       const text = typedText(e);
@@ -1230,7 +1254,7 @@ export async function screenEvent(ev) {
     }
     case "playSong": {
       const [list, i] = typeof e.arg === "string" ? e.arg.split(":") : [(e.arg || {}).list, (e.arg || {}).i]; // "home:2" from a tile, {list, i} too
-      const songs = (state[list] && state[list].songs) || [];
+      const songs = list === "fav" ? favList().songs : (state[list] && state[list].songs) || [];
       return songs[i] ? playSongs("list", songs.slice(i)) : null;
     }
     case "playMix":
@@ -1307,20 +1331,40 @@ const heading = (key, es, en) => ({ type: "Text", key, style: "h5", bold: true, 
 
 const clock = (secs) => (secs ? `${Math.floor(secs / 60)}:${String(Math.floor(secs % 60)).padStart(2, "0")}` : "");
 
-function songRows(list, songs) {
+// On a TV a row of songs is a row of Kino title cards (D-pad friendly); a long press opens the song's menu.
+function songCards(list, songs, L) {
+  return [{ type: "SingleChildScrollView", key: `${list}-cards`, direction: "horizontal", gap: 16, children: songs.map((s, i) => ({
+    type: "titleCard", key: `${list}-card-${i}`, size: "medium",
+    item: { id: VALID_ID.test(s.albumId || "") ? s.albumId : `song${i}`, ref: s.ref, title: s.title, kind: "music", ...(s.albumId ? { poster: poster(s.albumId) } : {}) },
+    onTap: { event: "playSong", arg: `${list}:${i}` }, onLongPress: { event: "songMenu", arg: s.ref },
+    ...(L.focus ? { focusData: { ...tw(s.title, s.title, "title"), ...tw([s.artist, s.album].filter(Boolean).join(" · "), [s.artist, s.album].filter(Boolean).join(" · "), "subtitle") } } : {}),
+  })) }];
+}
+
+function songRows(list, songs, L = {}, remove = false) {
+  if (L.tv) return songCards(list, songs, L);
   return songs.map((s, i) => ({ type: "Row", key: `${list}-${i}`, crossAxisAlignment: "center", children: [
     { type: "ListTile", key: `${list}-tile-${i}`, flex: 1, title: s.title, subtitle: [s.artist, s.album, s.year].filter(Boolean).join(" · ") || undefined,
       leading: { type: "Icon", key: `${list}-disc-${i}`, name: "music", color: "primary" },
       ...(s.secs ? { trailing: { type: "Text", key: `${list}-len-${i}`, text: clock(s.secs), color: "muted" } } : {}),
       onTap: { event: "playSong", arg: `${list}:${i}` } },
-    { type: "IconButton", key: `${list}-more-${i}`, icon: "more_vert", ...tw("Más opciones", "More options", "labelText"), onPressed: { event: "songMenu", arg: s.ref } },
+    remove ? { type: "IconButton", key: `${list}-del-${i}`, icon: "delete", ...tw("Quitar de Mi música", "Remove from My music", "labelText"), onPressed: { event: "unfav", arg: s.ref } }
+      : { type: "IconButton", key: `${list}-more-${i}`, icon: "more_vert", ...tw("Más opciones", "More options", "labelText"), onPressed: { event: "songMenu", arg: s.ref } },
   ] }));
 }
 
-function stationTile(id) {
+function stationCard(id, L) {
+  const s = STATIONS[id];
+  return { type: "titleCard", key: "station-" + id, size: "medium", item: { id, ref: "station:" + id, title: s.name, kind: "music", poster: STATION_ART[s.color] },
+    onTap: { event: "station", arg: id },
+    ...(L.focus ? { focusData: { ...tw(s.name, s.nameEn, "title"), ...tw(s.tag, s.tagEn, "subtitle") } } : {}) };
+}
+
+function stationTile(id, L = {}, grid = false) {
+  if (L.tv) return stationCard(id, L);
   const s = STATIONS[id];
   const art = STATION_ART[s.color];
-  return { type: "Stack", key: "station-" + id, w: 160, h: 96, radius: "medium", background: "surfaceVariant", onTap: { event: "station", arg: id }, children: [
+  return { type: "Stack", key: "station-" + id, ...(grid ? {} : { w: 160 }), h: 96, radius: "medium", background: "surfaceVariant", onTap: { event: "station", arg: id }, children: [
     ...(art ? [{ type: "Image", key: "stationArt-" + id, url: art, fit: "cover", h: 96, alt: "", positioned: FILL }] : []),
     { type: "Column", key: "stationText-" + id, gap: 4, positioned: { left: 12, right: 12, bottom: 12 }, children: [
       { type: "Text", key: "stationTag-" + id, style: "label", ...tw(s.tag, s.tagEn) },
@@ -1341,13 +1385,13 @@ function radioNode(radio) {
   ] };
 }
 
-function searchNodes(results) {
+function searchNodes(results, L) {
   if (results.failed) return [{ type: "Column", key: "searchFailed", gap: 12, crossAxisAlignment: "center", padding: 16, children: [
     { type: "errorState", key: "searchFailedState", icon: "warning", ...tw("No pudimos buscar", "We could not search", "title"), ...tw("Revisa tu conexión e inténtalo otra vez.", "Check your connection and try again.") },
     { type: "ElevatedButton", key: "searchRetry", icon: "refresh", ...tw("Reintentar", "Try again", "labelText"), onPressed: { event: "search", arg: results.q } },
   ] }];
   const out = [];
-  if (results.songs.length) out.push(heading("songsTitle", "Canciones", "Songs"), ...songRows("results", results.songs));
+  if (results.songs.length) out.push(heading("songsTitle", "Canciones", "Songs"), ...songRows("results", results.songs, L));
   else if (results.albums.length) out.push({ type: "Text", key: "noSong", color: "muted", ...tw("No encontré esa canción, pero estos discos coinciden:", "I couldn't find that song, but these albums match:") });
   else out.push({ type: "emptyState", key: "noResults", icon: "search", ...tw("Sin resultados", "No results", "title"), ...tw("Prueba con otro título o artista.", "Try another title or artist.") });
   if (results.albums.length) out.push(heading("albumsTitle", "Discos", "Albums"), ...results.albums.map((a, i) => ({
@@ -1356,7 +1400,7 @@ function searchNodes(results) {
   return out;
 }
 
-function aiNodes(ai) {
+function aiNodes(ai, L) {
   return [
     { type: "Column", key: "aiCard", gap: 12, padding: 16, radius: "large", background: "primaryContainer", children: [
       { type: "Text", key: "aiTag", style: "label", bold: true, ...tw("CLAUDIA", "CLAUDIA") },
@@ -1366,15 +1410,15 @@ function aiNodes(ai) {
         { type: "Button", key: "aiRadio", variant: "secondary", icon: "bolt", ...tw("Radio sin fin", "Endless radio", "labelText"), onPressed: "radioMix" },
       ] },
     ] },
-    ...songRows("ai", ai.songs),
+    ...songRows("ai", ai.songs, L),
   ];
 }
 
-function homeNodes(state) {
+function homeNodes(state, L) {
   const { home, results, ai } = state;
   if (results || ai) return [
     { type: "TextButton", key: "clear", icon: "close", ...tw("Limpiar", "Clear", "labelText"), onPressed: { event: "tab", arg: "home" } },
-    ...(results ? searchNodes(results) : aiNodes(ai)),
+    ...(results ? searchNodes(results, L) : aiNodes(ai, L)),
   ];
   if (state.error) return [{ type: "Column", key: "homeFailed", gap: 12, crossAxisAlignment: "center", padding: 16, children: [
     { type: "errorState", key: "homeFailedState", icon: "warning", ...tw("No pudimos cargar", "We could not load this", "title"), ...tw("Revisa tu conexión e inténtalo otra vez.", "Check your connection and try again.") },
@@ -1384,14 +1428,43 @@ function homeNodes(state) {
   const ids = stationsAvailable();
   return [
     ...(home.radio ? [radioNode(home.radio)] : []),
-    ...(ids.length ? [heading("stationsTitle", "Estaciones", "Stations"), { type: "SingleChildScrollView", key: "stationsRow", direction: "horizontal", gap: 12, children: ids.map(stationTile) }] : []),
-    ...(home.songs.length ? [heading("forYouTitle", "Canciones para ti", "Songs for you"), ...songRows("home", home.songs)] : []),
+    ...(ids.length ? [heading("stationsTitle", "Estaciones", "Stations"), { type: "SingleChildScrollView", key: "stationsRow", direction: "horizontal", gap: 12, children: ids.map((id) => stationTile(id, L)) }] : []),
+    ...(home.songs.length ? [heading("forYouTitle", "Canciones para ti", "Songs for you"), ...songRows("home", home.songs, L)] : []),
   ];
 }
 
-function otherTab(tab) {
-  const names = { stations: ["Estaciones", "Stations"], books: ["Audiolibros", "Audiobooks"], mine: ["Mi música", "My music"] }[tab];
-  return [{ type: "emptyState", key: "soon-" + tab, icon: "info", ...tw(names[0], names[1], "title"), ...tw("Muy pronto.", "Coming soon.") }];
+const retryCard = (key, retry) => ({ type: "Column", key, gap: 12, crossAxisAlignment: "center", padding: 16, children: [
+  { type: "errorState", key: key + "State", icon: "warning", ...tw("No pudimos cargar", "We could not load this", "title"), ...tw("Revisa tu conexión e inténtalo otra vez.", "Check your connection and try again.") },
+  { type: "ElevatedButton", key: key + "Retry", icon: "refresh", ...tw("Reintentar", "Try again", "labelText"), onPressed: retry },
+] });
+
+function stationsNodes(L) {
+  const ids = stationsAvailable();
+  const title = heading("stationsTitle", "Estaciones", "Stations");
+  if (!ids.length) return [title, { type: "emptyState", key: "noStations", icon: "info", ...tw("Sin estaciones", "No stations", "title"), ...tw("Activa los conciertos en vivo en los ajustes.", "Turn on live shows in the settings.") }];
+  if (L.tv) return [title, { type: "SingleChildScrollView", key: "stationsRow", direction: "horizontal", gap: 16, children: ids.map((id) => stationTile(id, L)) }];
+  return [title, { type: "GridView", key: "stationsGrid", columns: { compact: 2, medium: 3, expanded: 4 }, gap: 12, children: ids.map((id) => stationTile(id, L, true)) }];
+}
+
+function booksNodes(state) {
+  if (state.booksError) return [retryCard("booksFailed", { event: "tab", arg: "books" })];
+  if (!state.books) return [{ type: "Column", key: "booksLoading", gap: 12, children: [
+    { type: "Skeleton", key: "skBooks1", shape: "block", height: 160 },
+    { type: "Skeleton", key: "skBooks2", shape: "block", height: 160 },
+  ] }];
+  return state.books.map((r, i) => ({ type: "titleRail", key: "books-" + i, size: { compact: "small", medium: "medium", expanded: "medium" }, ref: r.ref, ...tw(r.title, r.titleEn, "title"), items: r.items }));
+}
+
+function mineNodes(L) {
+  const { songs, albums } = favList();
+  const title = heading("mineTitle", "Mi música", "My music");
+  if (!songs.length && !albums.length) return [title, { type: "emptyState", key: "mineEmpty", icon: "heart", ...tw("Aún no guardas música", "You have not saved any music yet", "title"), ...tw("Abre el menú ⋮ de una canción y elige «Guardar en Mi música».", "Open a song's ⋮ menu and choose “Save to My music”.") }];
+  return [title,
+    ...(songs.length ? [heading("mineSongs", "Canciones", "Songs"), ...songRows("fav", songs, L, true)] : []),
+    ...(albums.length ? [heading("mineAlbums", "Discos", "Albums"), ...albums.map((a, i) => ({ type: "Row", key: "favAlbum-" + i, crossAxisAlignment: "center", children: [
+      { type: "ListTile", key: "favAlbumTile-" + i, flex: 1, title: a.album || a.albumId, subtitle: a.artist || undefined, leading: { type: "Icon", key: "favAlbumIcon-" + i, name: "music", color: "primary" }, onTap: { event: "album", arg: a.albumId } },
+      { type: "IconButton", key: "favAlbumDel-" + i, icon: "delete", ...tw("Quitar de Mi música", "Remove from My music", "labelText"), onPressed: { event: "unfav", arg: "item:" + a.albumId } },
+    ] }))] : [])];
 }
 
 function hello() {
@@ -1424,7 +1497,27 @@ export async function screen(c) {
       { type: "ElevatedButton", key: "ask", icon: "magic", ...tw("IA", "AI", "labelText"), onPressed: "ask" },
     ] },
   ];
-  const body = tab === "home" ? homeNodes(state) : otherTab(tab);
+  const body = tab === "home" ? homeNodes(state, L) : tab === "stations" ? stationsNodes(L) : tab === "books" ? booksNodes(state) : mineNodes(L);
+  const pad = L.tv ? 48 : 16;
+  const page = { type: "SingleChildScrollView", key: "page", ...(L.tv ? { flex: 1 } : {}), children: [
+    { type: "Column", key: "pageBody", gap: 12, crossAxisAlignment: "stretch", padding: { top: L.immersive ? sp(L.top + 8) : 8, bottom: 16, start: pad, end: pad }, children: [...header, ...body] },
+  ] };
+  // The TV: the sections are tabs in a row on top (the D-pad walks them); nothing is drawn in the close corner. While a card is
+  // focused, Kino writes its title and subtitle into the two slots below.
+  if (L.tv) return {
+    type: "Scaffold",
+    body: { type: "Column", key: "tvPage", crossAxisAlignment: "stretch", children: [
+      { type: "Row", key: "tvNav", gap: 8, crossAxisAlignment: "center", padding: { top: 8, bottom: 0, start: 48, end: 48 }, children: [
+        { type: "Text", key: "tvName", style: "h4", maxLines: 1, text: "Archive Audio" },
+        { type: "TabBar", key: "tvTabs", flex: 1, divider: false, value: tab, onChanged: "tab", tabs: NAV.map((n) => ({ value: n.key, label: n.label, labelEn: n.labelEn })) },
+      ] },
+      ...(L.focus && tab !== "books" ? [{ type: "Column", key: "tvFocus", padding: { top: 0, bottom: 0, start: 48, end: 48 }, children: [
+        { type: "Text", key: "focusTitle", style: "h3", bold: true, maxLines: 1, focusSlot: "title", text: "Archive Audio" },
+        { type: "Text", key: "focusSub", color: "muted", maxLines: 1, focusSlot: "subtitle", ...tw("Música libre del archivo", "Free music from the archive") },
+      ] }] : []),
+      page,
+    ] },
+  };
   return {
     type: "Scaffold",
     ...(L.immersive ? { immersive: true } : { appBar: {
@@ -1432,9 +1525,7 @@ export async function screen(c) {
       leading: { type: "IconButton", key: "close", icon: "close", ...tw("Cerrar", "Close", "labelText"), onPressed: { go: { close: true } } },
       ...tw("Archive Audio", "Archive Audio", "title"),
     } }),
-    body: { type: "SingleChildScrollView", key: "page", children: [
-      { type: "Column", key: "pageBody", gap: 12, crossAxisAlignment: "stretch", padding: { top: L.immersive ? sp(L.top + 8) : 8, bottom: 16, start: 16, end: 16 }, children: [...header, ...body] },
-    ] },
+    body: page,
     bottomNavigationBar: { type: "NavigationBar", key: "nav", items: NAV, value: tab, onChanged: "tab" },
   };
 }

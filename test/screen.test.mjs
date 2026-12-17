@@ -271,3 +271,96 @@ test("retry reloads the home", async () => {
   assert.equal(r.answer.state.error, false);
   assert.ok(r.answer.state.home);
 });
+
+// ---- Task 8: Estaciones, Audiolibros, Mi música and the TV ----
+const TVCTX = { device: "tv", caps: ["focusDetails"], size: { widthClass: "expanded", heightClass: "medium", orientation: "landscape" } };
+const TABLET = { size: { widthClass: "expanded", heightClass: "medium", orientation: "landscape" } };
+const FAV_SONGS = [
+  { ref: "track:NS050/a.mp3", title: "Song A", artist: "Artist A", album: "Another Day, Another Way", albumId: "NS050", secs: 100, kind: "music" },
+  { ref: "track:Caruso_part1/b.mp3", title: "Song B", artist: "Caruso", albumId: "Caruso_part1", kind: "music" },
+];
+const BOOKS = [doc("Book1", "A Tale", "Someone", ["librivoxaudio"]), doc("Book2", "Dragnet", "Radio", ["oldtimeradio"])];
+const ofType = (tree, type) => find(tree, (n) => n.type === type);
+
+test("every tab draws with no node dropped on a phone, a tablet and a TV, in es and en", async () => {
+  const t = await setup({ docs: [nsDoc, caruso, ...BOOKS] });
+  t.kino.storage.set("fav1", JSON.stringify({ songs: FAV_SONGS, albums: [{ albumId: "NS050", album: "Another", artist: "x" }] }));
+  const books = (await t.send("tab", { arg: "books" })).answer.state.books;
+  for (const over of [{}, IMMERSIVE, TABLET, TVCTX]) {
+    for (const lang of ["es", "en"]) {
+      for (const tab of ["stations", "books", "mine"]) {
+        const r = await t.draw({ ...over, lang, state: state({ tab, books }) });
+        assert.deepEqual(r.dropped, [], `${tab} ${lang} ${JSON.stringify(over)}`);
+      }
+    }
+  }
+  const home = (await t.send("open")).answer.state;
+  for (const lang of ["es", "en"]) assert.deepEqual((await t.draw({ ...TVCTX, lang, state: state(home) })).dropped, [], "home on a TV");
+});
+
+test("stations draws every station; on a TV they are titleCards with focusData", async () => {
+  const t = await setup();
+  const phone = await t.draw({ state: state({ tab: "stations" }) });
+  assert.equal(find(phone.tree, (n) => String(n.key).startsWith("station-")).length, 6);
+  const tv = await t.draw({ ...TVCTX, state: state({ tab: "stations" }) });
+  assert.equal(ofType(tv.tree, "titleCard").length, 6);
+  assert.ok(has(tv.tree, /focusData/));
+  const noFocus = await t.draw({ ...TVCTX, caps: [], state: state({ tab: "stations" }) });
+  assert.ok(!has(noFocus.tree, /focusData/), "no focusData without the cap");
+});
+
+test("on a TV the bottom bar becomes tabs on top and nothing is drawn in the close corner", async () => {
+  const t = await setup();
+  const tv = await t.draw({ ...TVCTX, state: state({ tab: "mine" }) });
+  assert.equal(ofType(tv.tree, "tabs").length, 1);
+  assert.equal(find(tv.tree, (n) => n.key === "nav").length, 0);
+  assert.equal(find(tv.tree, (n) => n.key === "close").length, 0);
+  assert.ok(!tv.tree.bottomNavigationBar);
+  const phone = await t.draw({ state: state({ tab: "mine" }) });
+  assert.equal(find(phone.tree, (n) => n.key === "nav").length, 1);
+  assert.equal(ofType(phone.tree, "tabs").length, 0);
+});
+
+test("audiobooks load on the tab press, make no AI request and draw title rails", async () => {
+  const t = await setup({ reply: GOOD, docs: [nsDoc, caruso, ...BOOKS] });
+  const r = await t.send("tab", { arg: "books" });
+  assert.deepEqual(r.dropped, []);
+  assert.deepEqual(t.seen, [], "no AI request");
+  assert.equal(r.answer.state.tab, "books");
+  assert.ok(JSON.stringify(r.answer.state).length < 64 * 1024);
+  const drawn = await t.draw({ state: state(r.answer.state) });
+  assert.deepEqual(drawn.dropped, []);
+  assert.ok(ofType(drawn.tree, "titleRail").length >= 1);
+  assert.deepEqual(t.seen, []);
+  const before = await t.draw({ state: state({ tab: "books" }) });
+  assert.ok(find(before.tree, (n) => n.type === "skeleton").length >= 1, "skeleton while it loads");
+  const down = await setup({ docs: new Response("x", { status: 500 }) });
+  const bad = await down.send("tab", { arg: "books" });
+  assert.deepEqual(bad.dropped, []);
+  const err = await down.draw({ state: state(bad.answer.state) });
+  assert.ok(has(err.tree, /Reintentar/));
+});
+
+test("My music: a friendly empty state, then the saved songs and albums, and unfav removes", async () => {
+  const t = await setup();
+  const empty = await t.draw({ state: state({ tab: "mine" }) });
+  assert.deepEqual(empty.dropped, []);
+  assert.equal(ofType(empty.tree, "emptyState").length, 1);
+  t.kino.storage.set("fav1", JSON.stringify({ songs: FAV_SONGS, albums: [{ albumId: "NS050", album: "Another Day", artist: "x" }] }));
+  const full = await t.draw({ state: state({ tab: "mine" }) });
+  assert.deepEqual(full.dropped, []);
+  assert.ok(has(full.tree, /Song A/) && has(full.tree, /Song B/) && has(full.tree, /Another Day/));
+  const play = await t.send("playSong", { arg: "fav:1", state: state({ tab: "mine" }) });
+  assert.deepEqual(play.dropped, []);
+  assert.equal(play.answer.go.play.ref, FAV_SONGS[1].ref);
+  const un = await t.send("unfav", { arg: FAV_SONGS[0].ref, state: state({ tab: "mine" }) });
+  assert.deepEqual(un.dropped, []);
+  const after = await t.draw({ state: state({ tab: "mine" }) });
+  assert.ok(!has(after.tree, /Song A/) && has(after.tree, /Song B/));
+  await t.send("unfav", { arg: "item:NS050", state: state({ tab: "mine" }) });
+  assert.ok(!has((await t.draw({ state: state({ tab: "mine" }) })).tree, /Another Day/));
+  t.kino.storage.set("fav1", JSON.stringify({ songs: FAV_SONGS, albums: [] }));
+  const tv = await t.draw({ ...TVCTX, state: state({ tab: "mine" }) });
+  assert.deepEqual(tv.dropped, []);
+  assert.equal(ofType(tv.tree, "titleCard").length, 2);
+});

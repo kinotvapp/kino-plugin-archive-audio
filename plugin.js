@@ -331,8 +331,9 @@ function finishTracks(groups, kind, creator, book) {
       const fromName = titleFromName(g.key, creator);
       title = /[A-Za-z\u00C0-\uFFFF]/.test(fromName) ? fromName : t(kind === "podcast" ? "episode" : "track", { n: number });
     }
+    const name = title;
     if (compilation && g.artist) title = `${g.artist} — ${title}`;
-    return { key: g.key, disc: g.disc, number, title, secs: g.secs, files: g.files };
+    return { key: g.key, disc: g.disc, number, title, name, artist: g.artist, secs: g.secs, files: g.files };
   });
 }
 
@@ -347,6 +348,8 @@ async function fetchItem(id) {
     creator: text(m.creator),
     kind: kindOf(m.collection),
     book: [].concat(m.collection || []).includes("librivoxaudio"),
+    collections: [].concat(m.collection || []).filter((c) => typeof c === "string"),
+    subjects: [].concat(m.subject || []).filter((x) => typeof x === "string").flatMap((x) => x.split(";")).map((x) => x.trim()).filter(Boolean),
     year: parseInt(text(m.date) || text(m.year), 10) || 0,
     overview: plain(m.description),
     groups: tracksOf(body.files),
@@ -372,7 +375,7 @@ function plain(html) {
 // of 500 episodes) is simply not cached, and a full storage gives up its oldest album. What is cached has no
 // localized text: the person may switch Kino's language tomorrow.
 // Versioned: a release that changes what is cached bumps it, and yesterday's entries are simply never read again.
-const CACHE_PREFIX = "meta1:";
+const CACHE_PREFIX = "meta2:";
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_ENTRY_MAX = 48 * 1024;
 
@@ -653,4 +656,48 @@ export async function validateSettings(values) {
   if (!id) return { extraCollection: t("badCollection") };
   const docs = await searchDocs(`collection:(${id}) AND ${MEDIA}`, { rows: 1 });
   return docs.length ? null : { extraCollection: t("emptyCollection") };
+}
+
+// ---- 11. songs and recipes ------------------------------------------------------------------------------------
+
+// A song is one track of an album, with what a queue and a list need. `title` is the track's own (without a
+// compilation's "artist — " prefix); audiobooks never become songs.
+export function songsOfItem(item) {
+  return finishTracks(item.groups, item.kind, item.creator, item.book).map((tr) => {
+    const song = {
+      ref: `track:${item.id}/${tr.key}`, title: tr.name, artist: tr.artist || item.creator, album: item.title, albumId: item.id,
+      secs: tr.secs, kind: item.kind,
+    };
+    if (item.year) song.year = item.year;
+    return song;
+  });
+}
+
+// A song as a queue entry.
+export function entryOf(song) {
+  const e = { ref: song.ref, title: song.title, artist: song.artist, still: poster(song.albumId) };
+  if (song.secs) e.runtimeMinutes = Math.max(1, Math.round(song.secs / 60));
+  return e;
+}
+
+// Free text over the music and radio collections (archive.org's text search finds a track by its title; title:(...) does
+// not), then the first 8 albums are opened for the tracks that match. Songs by a matching artist come first.
+export async function findSongs(text, { limit = 20 } = {}) {
+  const typed = cleanText(text);
+  if (!typed) return { songs: [], albums: [] };
+  const docs = await searchDocs(within(allCollections().filter((c) => c !== "librivoxaudio"), `"${typed}"`), { rows: 8 });
+  const opened = await mapLimit(docs.slice(0, 8), 4, async (d) => {
+    try {
+      return await itemOf(d.identifier);
+    } catch (e) {
+      kino.log(`album ${d.identifier} failed: ${e && e.message}`);
+      return null;
+    }
+  });
+  const words = (x) => [x.title, x.artist || ""];
+  const relevant = kino.rank.filterRelevant(opened.filter(Boolean).flatMap(songsOfItem), [typed], words);
+  const byArtist = kino.rank.filterRelevant(relevant, [typed], (s) => s.artist);
+  const songs = byArtist.concat(relevant.filter((s) => !byArtist.includes(s))).slice(0, limit);
+  const albums = kino.rank.filterRelevant(docs.map(toItem), [typed], words);
+  return { songs, albums };
 }

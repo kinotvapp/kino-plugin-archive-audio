@@ -92,6 +92,8 @@ const TEXTS = {
     cacheStatus: "Caché: {n} álbumes, {kb} KB", cacheCleared: "Listo: se vació la caché",
     badCollection: "Escribe el identificador de una colección (por ejemplo, librivoxaudio) o su dirección en archive.org",
     emptyCollection: "Esa colección no existe o no tiene audio",
+    screenSoon: "La pantalla de música llega pronto.",
+    autoplay: "Al terminar, seguir con música parecida",
   },
   en: {
     unavailable: "The archive isn't answering right now. Try again in a while.",
@@ -109,6 +111,8 @@ const TEXTS = {
     cacheStatus: "Cache: {n} albums, {kb} KB", cacheCleared: "Done: the cache is empty",
     badCollection: "Type an archive.org collection identifier (for example, librivoxaudio) or its address",
     emptyCollection: "That collection doesn't exist or has no audio",
+    screenSoon: "The music screen is coming soon.",
+    autoplay: "When it ends, keep playing similar music",
   },
 };
 
@@ -532,6 +536,15 @@ export async function section({ tab }) {
   const answer = { tabs, tab: chosen, rows };
   if (rows.length) answer.hero = heroOf(rows[0].items);
   return answer;
+}
+
+// Stub until the real screen (Task 7) replaces it.
+export async function screen() {
+  return { type: "Text", text: t("screenSoon") };
+}
+
+export async function screenEvent() {
+  return { type: "Text", text: t("screenSoon") };
 }
 
 // Genre tiles in Kino's Categorías. Each is asked for its most played item (its cover is the tile's art); a genre

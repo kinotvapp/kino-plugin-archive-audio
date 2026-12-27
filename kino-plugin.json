@@ -1,10 +1,10 @@
 {
   "id": "archive-audio",
   "name": "Archive Music",
-  "version": "2.0.3",
+  "version": "2.1.0",
   "apiVersion": 35,
   "entry": "plugin.js",
-  "description": "Música libre, conciertos en vivo, audiolibros y radio antigua de archive.org",
+  "description": "Música libre, conciertos en vivo y audiolibros de archive.org",
   "author": "kinotvapp",
   "homepage": "https://github.com/kinotvapp/kino-plugin-archive-audio",
   "hosts": [
@@ -40,7 +40,7 @@
       "key": "about",
       "label": "Archive Music",
       "type": "section",
-      "hint": "Música libre, conciertos en vivo, audiolibros y radio antigua de archive.org: de dominio público o con licencia libre."
+      "hint": "Música libre, conciertos en vivo y audiolibros de archive.org: de dominio público o con licencia libre."
     },
     {
       "key": "quality",
@@ -129,7 +129,7 @@
   ],
   "signature": {
     "authorKey": "82b87b938e0a95b142467c815a8823cb54310a13a828c3c4c77b1eda43294ae6",
-    "value": "09deee383fd7afc4090469bf9d94d727483e478a3e23666922f35f6ed4de1b9fc9fd93f38deda0cce63dae4345b53c40a42099bb8268afaa2939ead1afc4ad0f"
+    "value": "26a26fdddabb8e9f3fbef796b04e18c457c6ec28febf28347b62ade081b568a4e4e13c9e3735a2a36bfcdb1751abf803806aa112a0bbb25eb774de9836e7710a"
   },
   "screen": {
     "label": "Archive Music",

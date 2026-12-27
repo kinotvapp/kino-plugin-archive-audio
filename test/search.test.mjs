@@ -13,7 +13,7 @@ test("search asks every enabled collection by title and creator, audio and etree
   const { fetchImpl, asked } = fakeArchive({ search: () => docs });
   await checked("search", ["alice wonderland"], { fetchImpl });
   const q = new URL(asked[0]).searchParams.get("q");
-  for (const c of ["netlabels", "78rpm", "etree", "librivoxaudio", "oldtimeradio"]) assert.ok(q.includes(`collection:(${c})`), c);
+  for (const c of ["netlabels", "78rpm", "etree", "librivoxaudio"]) assert.ok(q.includes(`collection:(${c})`), c);
   assert.ok(q.includes("mediatype:(audio OR etree)"));
   assert.ok(q.includes("title:(alice wonderland) OR creator:(alice wonderland)"));
 });

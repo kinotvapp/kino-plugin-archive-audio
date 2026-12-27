@@ -12,24 +12,22 @@ function bySearch(map) {
 }
 const netlabels = [doc("NS050", "Another Day, Another Way", "No-Source Netlabel", ["netlabels"])];
 const books = [doc("alice_in_wonderland_librivox", "Alice", "Lewis Carroll", ["librivoxaudio"])];
-const radio = [doc("Dragnet_OTR", "Dragnet", "NBC", ["oldtimeradio"])];
 
-test("Home has the netlabel, audiobook and radio rows, each with Ver más", async () => {
-  const { fetchImpl } = fakeArchive({ search: bySearch({ "collection:(netlabels)": netlabels, "collection:(librivoxaudio)": books, "collection:(oldtimeradio)": radio }) });
+test("Home has the netlabel and audiobook rows, each with Ver más", async () => {
+  const { fetchImpl } = fakeArchive({ search: bySearch({ "collection:(netlabels)": netlabels, "collection:(librivoxaudio)": books }) });
   const rows = await checked("home", [], { fetchImpl });
   assert.deepEqual(rows.map((r) => [r.id, r.title, r.ref]), [
     ["netlabels", "Discos de netlabels", "netlabels:top"],
     ["books", "Audiolibros", "books:top"],
-    ["radio", "Radio clásica", "radio:top"],
   ]);
   assert.equal(rows[0].genre, "musica");
   assert.equal(rows[1].items[0].kind, "podcast");
 });
 
 test("a row archive.org fails to answer is left out and the others stay", async () => {
-  const { fetchImpl } = fakeArchive({ search: bySearch({ "collection:(netlabels)": () => busyPage(), "collection:(librivoxaudio)": books, "collection:(oldtimeradio)": radio }) });
+  const { fetchImpl } = fakeArchive({ search: bySearch({ "collection:(netlabels)": () => busyPage(), "collection:(librivoxaudio)": books }) });
   const rows = await checked("home", [], { fetchImpl });
-  assert.deepEqual(rows.map((r) => r.id), ["books", "radio"]);
+  assert.deepEqual(rows.map((r) => r.id), ["books"]);
 });
 
 test("Ver más pages 50 at a time with the page number as cursor, and an unknown row is not_found", async () => {
@@ -48,7 +46,7 @@ test("Ver más pages 50 at a time with the page number as cursor, and an unknown
 test("an extra collection becomes the first row, newest first, from its identifier or its address", async () => {
   const mine = [doc("my-item", "Mine", "Me", ["my-collection"])];
   for (const value of ["my-collection", "https://archive.org/details/my-collection"]) {
-    const { fetchImpl, asked } = fakeArchive({ search: bySearch({ "collection:(my-collection)": mine, "collection:(netlabels)": netlabels, "collection:(librivoxaudio)": books, "collection:(oldtimeradio)": radio }) });
+    const { fetchImpl, asked } = fakeArchive({ search: bySearch({ "collection:(my-collection)": mine, "collection:(netlabels)": netlabels, "collection:(librivoxaudio)": books }) });
     await checked("home", [], { fetchImpl, config: { extraCollection: value } });
     const p = await plugin({ fetchImpl, config: { extraCollection: value } });
     const rows = await p.home();

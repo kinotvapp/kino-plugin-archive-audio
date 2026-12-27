@@ -67,7 +67,7 @@ test("the query is free text over the enabled collections, cleaned", async () =>
   const q = new URL(off.asked[0]).searchParams.get("q");
   assert.ok(q.endsWith('"Rock Roll x"'), q);
   assert.ok(!q.includes("collection:(etree)") && !q.includes("librivoxaudio"), q);
-  assert.ok(q.includes("collection:(netlabels)") && q.includes("collection:(oldtimeradio)"), q);
+  assert.ok(q.includes("collection:(netlabels)") && q.includes("collection:(78rpm)"), q);
   const on = fakeArchive();
   await (await plugin({ fetchImpl: on.fetchImpl })).findSongs("rock");
   assert.ok(new URL(on.asked[0]).searchParams.get("q").includes("collection:(etree)"));

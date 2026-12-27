@@ -301,9 +301,9 @@ test("every tab draws with no node dropped on a phone, a tablet and a TV, in es 
 test("stations draws every station; on a TV they are titleCards with focusData", async () => {
   const t = await setup();
   const phone = await t.draw({ state: state({ tab: "stations" }) });
-  assert.equal(find(phone.tree, (n) => String(n.key).startsWith("station-")).length, 6);
+  assert.equal(find(phone.tree, (n) => String(n.key).startsWith("station-")).length, 5);
   const tv = await t.draw({ ...TVCTX, state: state({ tab: "stations" }) });
-  assert.equal(ofType(tv.tree, "titleCard").length, 6);
+  assert.equal(ofType(tv.tree, "titleCard").length, 5);
   assert.ok(has(tv.tree, /focusData/));
   const noFocus = await t.draw({ ...TVCTX, caps: [], state: state({ tab: "stations" }) });
   assert.ok(!has(noFocus.tree, /focusData/), "no focusData without the cap");

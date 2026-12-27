@@ -1,7 +1,7 @@
 # Archive Music (Internet Archive), a Kino plugin
 
-The reference **audio** plugin for [Kino](https://github.com/kinotvapp/kino-light): free music, live concerts,
-audiobooks and old-time radio from the [Internet Archive](https://archive.org), as Kino's `music` and `podcast` items
+The reference **audio** plugin for [Kino](https://github.com/kinotvapp/kino-light): free music, live concerts and
+audiobooks from the [Internet Archive](https://archive.org), as Kino's `music` and `podcast` items
 (version 2.0.3, SDK `apiVersion` 35, Kino 0.9.94 or newer). One manifest, one JavaScript file, no build step. Read `plugin.js` top to
 bottom: it is written to be copied. The video reference is
 [`kinotvapp/kino-plugin-archive`](https://github.com/kinotvapp/kino-plugin-archive).
@@ -31,15 +31,15 @@ Kino 0.9.54 on a phone (Redmi Note 9 Pro), with this plugin installed. These scr
 | Capability / export | How |
 | --- | --- |
 | `search` | One archive.org search over every enabled collection, by `title` and by `creator` (people search for "Caruso" as often as for an album). What was typed is cleaned of query syntax first. Results are ranked with `kino.rank` and near-misses dropped; Kino's `type` (`music` / `podcast`) only puts that kind first, never filters. |
-| `home` | Three rows, each with "Ver más": netlabel albums, audiobooks (in the chosen language) and old-time radio, most played first. The person's extra collection, when set, is a first row, newest first. A row archive.org fails to answer is left out; the others stay. |
+| `home` | Two rows, each with "Ver más": netlabel albums and audiobooks (in the chosen language), most played first. The person's extra collection, when set, is a first row, newest first. A row archive.org fails to answer is left out; the others stay. |
 | `browse` | "Ver más" for every row, section row and genre tile. Refs are `<scope>:<order>` (`music:top`, `books:new`, `genre-jazz:top`, `extra:new`), 50 per page, the page number as cursor. |
-| `episodes` | The tracks of an album, the chapters of an audiobook, the episodes of a radio show: grouped per original file, ordered by disc, then `track`, then name; discs (folders `CD1/`, etree's `d1t01`) become seasons. Answers for every audio item, even a single 78 rpm side (one track), as the contract requires. |
+| `episodes` | The tracks of an album, the chapters of an audiobook: grouped per original file, ordered by disc, then `track`, then name; discs (folders `CD1/`, etree's `d1t01`) become seasons. Answers for every audio item, even a single 78 rpm side (one track), as the contract requires. |
 | `resolve` | The track in the person's quality, with every other rendition (MP3, 64 kbps, Ogg, FLAC) as a **labelled lazy copy**: Kino shows them in the player's Servidor menu and resolves one only when it is picked, used as a fallback or chosen for a download. |
 | `download` | Declarative: Kino saves what `resolve` returns (progressive audio), on phones. |
-| `section` | Its own "Audio" section: tabs Música, Conciertos, Audiolibros and Radio, two or three rows each, and today's pick (the day number chooses it, so everyone sees the same one all day). |
-| `categories` | Genre tiles in Kino's Categorías (jazz, classical, electronic, live rock, blues, radio sci-fi and mystery, poetry, children's stories). A genre with nothing in it, or one archive.org fails to answer, is not offered. |
+| `section` | Its own "Audio" section: tabs Música, Conciertos and Audiolibros, two or three rows each, and today's pick (the day number chooses it, so everyone sees the same one all day). |
+| `categories` | Genre tiles in Kino's Categorías (jazz, classical, electronic, live rock, blues, poetry, children's stories). A genre with nothing in it, or one archive.org fails to answer, is not offered. |
 | `screen` | Its own immersive screen, on top of the generic section (which stays as a fallback). Search **songs** by name: free text finds the albums, the plugin opens the first ones and lists the tracks whose title matches, then the albums. An **IA** button asks ClaudIA. **Tu radio** (an endless radio from your recent listening, or the Radio del día), a row of **Estaciones** (fixed recipes, no AI), **Canciones para ti**, and tabs Inicio, Estaciones, Audiolibros and Mi música (on TV the tabs go on top). On a phone, Inicio shows once a card inviting you to add Archive Music to the Android home screen (Agregar / Ahora no; `go.addShortcut`, never on TV). Each song has a menu: save, go to the album, save the album, radio of this song (built from the song's album, no AI). |
-| `queue` | `upNext` keeps the music going when Kino's queue ends: a list continues with the rest of that list and then similar music; an album opened from Kino continues with similar music; a ClaudIA mix plays and stops; a radio or station never stops. It **never calls the AI**. `playerEvent` keeps a music-only listening history (not audiobooks or old-time radio). |
+| `queue` | `upNext` keeps the music going when Kino's queue ends: a list continues with the rest of that list and then similar music; an album opened from Kino continues with similar music; a ClaudIA mix plays and stops; a radio or station never stops. It **never calls the AI**. `playerEvent` keeps a music-only listening history (not audiobooks). |
 | ClaudIA (optional) | The manifest `consumes` ClaudIA's `ai` door (`askJson`, `askStream`) and `recommends` it, but never `bundles` it: without ClaudIA everything works and the IA button offers to install it. It is called only from the person's own tap (IA, Tu radio when it has to be renewed, renew the radio), never when opening the screen, in `upNext` or on a timer. The listening history (at most 20 title + artist pairs) is sent only to build Tu radio; the IA button sends just what the person typed. Its answer is a recipe validated against a whitelist of collections and short cleaned texts. |
 | `settingsStatus`, `action` | The cache's status line and the "Vaciar caché" button. |
 | `validateSettings` | Checks the extra collection exists and holds audio before Kino saves the form. |
@@ -48,11 +48,13 @@ Kino 0.9.54 on a phone (Redmi Note 9 Pro), with this plugin installed. These scr
 
 | Collection | Size (2026-10-06) | Kino kind | One "episode" is |
 | --- | --- | --- | --- |
-| `netlabels` | ~77k | `music` (album) | each audio file |
-| `78rpm` | ~314k | `music` | each side (usually one per item) |
+| `netlabels` | ~62k, declared Creative Commons or public domain | `music` (album) | each audio file |
+| `78rpm` | ~67k, up to 1925 | `music` | each side (usually one per item) |
 | `etree` | ~305k | `music` (concert) | each song of the set |
 | `librivoxaudio` | ~22k | `podcast` (audiobook) | each chapter |
-| `oldtimeradio` | ~8.8k | `podcast` | each episode |
+
+The `78rpm` and `netlabels` collections take any upload, so the plugin's own lists only ask for recordings old enough to be
+free in the US (released 101 calendar years ago or more) and albums that declare a Creative Commons or public domain licence.
 
 Every query ends in `mediatype:(audio OR etree)`: concert items are `etree`, not `audio`, and an item of mediatype
 `collection` (a band's page) has nothing to play.
@@ -69,7 +71,7 @@ Every query ends in `mediatype:(audio OR etree)`: concert items are `etree`, not
 - **Inconsistent fields.** `track` is `"1/15"`, `"03"` or missing; `length` is seconds (`"240.9"`) or `"10:40"`;
   `creator` may be a list. `seconds()`, `text()` and `tracksOf()` normalize them.
 - **Titles that are file names.** LibriVox titles like `wonderland_ch_01` become "Capítulo 1" / "Chapter 1"; anything
-  else is rebuilt from the file name, where radio shows keep the episode's title (`XMinusOne55-04-24001NoContact.mp3` →
+  else is rebuilt from the file name, where episode files keep the episode's title (`XMinusOne55-04-24001NoContact.mp3` →
   "X Minus One55-04-24001 No Contact") and untitled 78 rpm sides get theirs (`Caruso-AddioAllaMadre.mp3` → "Addio Alla
   Madre"); a name with no word in it becomes "Episodio N" / "Pista N". See `finishTracks()`.
 - **Compilations.** When the tracks have more than one artist, each title starts with its own.

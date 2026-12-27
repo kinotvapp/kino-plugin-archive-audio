@@ -49,8 +49,8 @@ test("recipeQuery has no stray quotes or operators from the text", async () => {
 
 test("stations have the mockup colors and texts", async () => {
   const p = await plugin();
-  const ids = ["jazz78", "live70", "netlabelsWork", "radioMystery", "classical", "latin"];
-  const colors = ["#1E3A5F", "#6B2E1F", "#0F4C4A", "#4A2A5E", "#3E4A1E", "#7A4E12"];
+  const ids = ["jazz78", "live70", "netlabelsWork", "classical", "latin"];
+  const colors = ["#1E3A5F", "#6B2E1F", "#0F4C4A", "#3E4A1E", "#7A4E12"];
   ids.forEach((id, i) => {
     const s = p.STATIONS[id];
     assert.equal(s.color, colors[i]);

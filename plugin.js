@@ -1,6 +1,6 @@
 // @ts-check
 /// <reference path="./kino.d.ts" />
-// Kino plugin: Archive Music -- free music, live concerts, audiobooks and old-time radio from archive.org.
+// Kino plugin: Archive Music -- free music, live concerts and audiobooks from archive.org.
 // The reference audio plugin (apiVersion 35). Read it top to bottom:
 //   1. archive.org client   2. texts   3. collections and lists   4. the tracks of an item   5. metadata cache
 //   6. search   7. home and browse   8. section and categories   9. episodes and resolve   10. settings form
@@ -83,12 +83,12 @@ const TEXTS = {
     gone: "Esta pista ya no está disponible.",
     chapter: "Capítulo {n}", episode: "Episodio {n}", track: "Pista {n}",
     q_mp3: "Normal (MP3)", q_light: "Liviana (64 kbps)", q_ogg: "Ogg Vorbis", q_flac: "Sin pérdida (FLAC)",
-    row_netlabels: "Discos de netlabels", row_books: "Audiolibros", row_radio: "Radio clásica", row_extra: "Tu colección: {name}",
-    tab_music: "Música", tab_live: "Conciertos", tab_books: "Audiolibros", tab_radio: "Radio",
+    row_netlabels: "Discos de netlabels", row_books: "Audiolibros", row_extra: "Tu colección: {name}",
+    tab_music: "Música", tab_live: "Conciertos", tab_books: "Audiolibros",
     list_top: "Más escuchados", list_new: "Recién agregados", list_78rpm: "Discos de 78 rpm",
     heroBy: "De {artist}. El destacado de hoy.", heroPick: "El destacado de hoy.",
     genre_jazz: "Jazz", genre_classical: "Clásica", genre_electronic: "Electrónica", genre_liverock: "Rock en vivo",
-    genre_blues: "Blues", genre_scifi: "Ciencia ficción (radio)", genre_mystery: "Misterio (radio)", genre_poetry: "Poesía",
+    genre_blues: "Blues", genre_poetry: "Poesía",
     genre_children: "Cuentos infantiles",
     cacheStatus: "Caché: {n} álbumes, {kb} KB", cacheCleared: "Listo: se vació la caché",
     badCollection: "Escribe el identificador de una colección (por ejemplo, librivoxaudio) o su dirección en archive.org",
@@ -107,12 +107,12 @@ const TEXTS = {
     gone: "This track is no longer available.",
     chapter: "Chapter {n}", episode: "Episode {n}", track: "Track {n}",
     q_mp3: "Standard (MP3)", q_light: "Light (64 kbps)", q_ogg: "Ogg Vorbis", q_flac: "Lossless (FLAC)",
-    row_netlabels: "Netlabel albums", row_books: "Audiobooks", row_radio: "Old-time radio", row_extra: "Your collection: {name}",
-    tab_music: "Music", tab_live: "Concerts", tab_books: "Audiobooks", tab_radio: "Radio",
+    row_netlabels: "Netlabel albums", row_books: "Audiobooks", row_extra: "Your collection: {name}",
+    tab_music: "Music", tab_live: "Concerts", tab_books: "Audiobooks",
     list_top: "Most played", list_new: "Recently added", list_78rpm: "78 rpm records",
     heroBy: "By {artist}. Today's pick.", heroPick: "Today's pick.",
     genre_jazz: "Jazz", genre_classical: "Classical", genre_electronic: "Electronic", genre_liverock: "Live rock",
-    genre_blues: "Blues", genre_scifi: "Science fiction (radio)", genre_mystery: "Mystery (radio)", genre_poetry: "Poetry",
+    genre_blues: "Blues", genre_poetry: "Poetry",
     genre_children: "Children's stories",
     cacheStatus: "Cache: {n} albums, {kb} KB", cacheCleared: "Done: the cache is empty",
     badCollection: "Type an archive.org collection identifier (for example, librivoxaudio) or its address",
@@ -137,10 +137,12 @@ function t(key, vars) {
 
 // What each archive.org collection is in Kino. An item lists many collections (favorites, curators...): the first
 // one known here decides; an item of none of them (the person's extra collection) is music.
-const KIND_OF = { netlabels: "music", "78rpm": "music", etree: "music", librivoxaudio: "podcast", oldtimeradio: "podcast" };
+const KIND_OF = { netlabels: "music", "78rpm": "music", etree: "music", librivoxaudio: "podcast" };
+// Not offered any more (copyright), but an item saved or played before still opens, as the podcast it is.
+const NOT_OFFERED = { oldtimeradio: "podcast" };
 
 function kindOf(collections) {
-  for (const c of [].concat(collections || [])) if (KIND_OF[c]) return KIND_OF[c];
+  for (const c of [].concat(collections || [])) if (KIND_OF[c] || NOT_OFFERED[c]) return KIND_OF[c] || NOT_OFFERED[c];
   return "music";
 }
 
@@ -155,6 +157,10 @@ function liveShowsOn() {
 function collectionClause(name) {
   const lang = kino.config.get("bookLang");
   if (name === "librivoxaudio" && lang && lang !== "all") return `(collection:(librivoxaudio) AND language:(${lang}))`;
+  // Uploaders' collections are open to anything, so age or a declared licence decides. In the US a recording is free on
+  // January 1st, 101 calendar years after its release.
+  if (name === "78rpm") return `(collection:(78rpm) AND year:[1890 TO ${new Date().getFullYear() - 101}])`;
+  if (name === "netlabels") return "(collection:(netlabels) AND licenseurl:(*creativecommons* OR *publicdomain*))";
   return `collection:(${name})`;
 }
 
@@ -171,15 +177,15 @@ function within(collections, extra) {
 // genre tiles and "Ver más" all page through these.
 const SCOPES = {
   music: ["netlabels", "78rpm"], netlabels: ["netlabels"], "78rpm": ["78rpm"],
-  live: ["etree"], books: ["librivoxaudio"], radio: ["oldtimeradio"],
+  live: ["etree"], books: ["librivoxaudio"],
 };
 const ORDERS = { top: "downloads desc", new: "addeddate desc" };
-// [scope, archive.org subject]. Counts measured 2026-10-06: jazz 49,778; classical 5,553; electronic 13,060; live rock
-// 13,020; blues 4,032; radio sci-fi 104; LibriVox poetry 2,834.
+// [scope, archive.org subject]. Counts measured 2026-12-26 with the limits of collectionClause: jazz 2,545; classical
+// 2,451; blues 577.
 const GENRES = {
   jazz: ["music", "jazz"], classical: ["music", "classical"], electronic: ["netlabels", "electronic"],
-  liverock: ["live", "rock"], blues: ["music", "blues"], scifi: ["radio", "science fiction"],
-  mystery: ["radio", "mystery"], poetry: ["books", "poetry"], children: ["books", "children"],
+  liverock: ["live", "rock"], blues: ["music", "blues"],
+  poetry: ["books", "poetry"], children: ["books", "children"],
 };
 
 // The person's extra collection: an identifier, or its https://archive.org/details/<id> address.
@@ -327,7 +333,7 @@ function titleFromName(name, creator) {
 
 // The tracks as the person reads them, numbered 1, 2, 3 inside each disc. A title that is only the file's stem
 // ("wonderland_ch_01") says nothing: an audiobook's becomes "Chapter N"; anything else is rebuilt from the file name,
-// where radio shows keep the episode's title ("Forecast 400722 The Lodger"), and a name with no word in it becomes
+// where episode files keep the episode's title ("Forecast 400722 The Lodger"), and a name with no word in it becomes
 // "Episode N" or "Track N". When the tracks have more than one artist (a compilation), each title starts with its own.
 function finishTracks(groups, kind, creator, book) {
   const artists = new Set(groups.map((g) => squash(g.artist)).filter(Boolean));
@@ -382,8 +388,8 @@ function plain(html) {
 // ---- 5. metadata cache ----------------------------------------------------------------------------------------
 
 // Opening an album and then playing each track would ask archive.org for the same metadata every time. kino.storage
-// keeps it for 24 h (ttlMs: an expired entry is gone by itself). It holds 256 KB in all, so a huge item (a radio show
-// of 500 episodes) is simply not cached, and a full storage gives up its oldest album. What is cached has no
+// keeps it for 24 h (ttlMs: an expired entry is gone by itself). It holds 256 KB in all, so a huge item (500 episodes
+// or tracks) is simply not cached, and a full storage gives up its oldest album. What is cached has no
 // localized text: the person may switch Kino's language tomorrow.
 // Versioned: a release that changes what is cached bumps it, and yesterday's entries are simply never read again.
 const CACHE_PREFIX = "meta2:";
@@ -511,7 +517,7 @@ export async function home() {
   const plan = [];
   const extra = extraCollection();
   if (extra) plan.push(["extra", "extra:new", t("row_extra", { name: extra })]);
-  plan.push(["netlabels", "netlabels:top", t("row_netlabels"), "musica"], ["books", "books:top", t("row_books")], ["radio", "radio:top", t("row_radio")]);
+  plan.push(["netlabels", "netlabels:top", t("row_netlabels"), "musica"], ["books", "books:top", t("row_books")]);
   return (await mapLimit(plan, 4, (r) => rowOf(...r))).filter(Boolean);
 }
 
@@ -528,7 +534,6 @@ const TABS = {
   music: ["music:top", "music:new", "78rpm:top"],
   live: ["live:top", "live:new"],
   books: ["books:top", "books:new"],
-  radio: ["radio:top", "radio:new"],
 };
 
 function listTitle(ref) {
@@ -683,7 +688,7 @@ export function entryOf(song) {
   return e;
 }
 
-// Free text over the music and radio collections (archive.org's text search finds a track by its title; title:(...) does
+// Free text over the music collections (archive.org's text search finds a track by its title; title:(...) does
 // not), then the first 8 albums are opened for the tracks that match. Songs by a matching artist come first.
 export async function findSongs(text, { limit = 20 } = {}) {
   const typed = cleanText(text);
@@ -707,15 +712,14 @@ export async function findSongs(text, { limit = 20 } = {}) {
 
 // A recipe is a search a person (or ClaudIA) can describe: collections from a whitelist, subjects, creators, years.
 // Everything that reaches archive.org's query goes through cleanRecipe, the trust boundary.
-const RECIPE_COLLECTIONS = ["78rpm", "netlabels", "etree", "oldtimeradio"];
+const RECIPE_COLLECTIONS = ["78rpm", "netlabels", "etree"];
 
 export const STATIONS = {
   jazz78: { recipe: { name: "Jazz 78", collections: ["78rpm"], subjects: ["jazz"], creators: [] }, tag: "JAZZ · 78 RPM", tagEn: "JAZZ · 78 RPM", name: "Jazz de madrugada", nameEn: "Late-night jazz", color: "#1E3A5F" },
   live70: { recipe: { name: "Live 70s", collections: ["etree"], subjects: [], creators: [], yearFrom: 1970, yearTo: 1979 }, tag: "EN VIVO", tagEn: "LIVE", name: "Conciertos de los 70", nameEn: "70s concerts", color: "#6B2E1F" },
   netlabelsWork: { recipe: { name: "Electronic", collections: ["netlabels"], subjects: ["electronic", "ambient"], creators: [] }, tag: "NETLABELS", tagEn: "NETLABELS", name: "Electrónica para trabajar", nameEn: "Electronic to work to", color: "#0F4C4A" },
-  radioMystery: { recipe: { name: "Radio", collections: ["oldtimeradio"], subjects: ["mystery", "science fiction"], creators: [] }, tag: "RADIO ANTIGUA", tagEn: "OLD-TIME RADIO", name: "Misterio y ciencia ficción", nameEn: "Mystery and sci-fi", color: "#4A2A5E" },
   classical: { recipe: { name: "Piano", collections: ["78rpm", "netlabels"], subjects: ["piano", "classical"], creators: [] }, tag: "CLÁSICA", tagEn: "CLASSICAL", name: "Piano para leer", nameEn: "Piano to read by", color: "#3E4A1E" },
-  latin: { recipe: { name: "Latin", collections: ["78rpm"], subjects: ["bolero", "tango"], creators: [] }, tag: "LATINA", tagEn: "LATIN", name: "Boleros y tangos", nameEn: "Boleros and tangos", color: "#7A4E12" },
+  latin: { recipe: { name: "Latin", collections: ["78rpm", "netlabels"], subjects: ["tango", "bolero", "latin"], creators: [] }, tag: "LATINA", tagEn: "LATIN", name: "Música latina", nameEn: "Latin music", color: "#7A4E12" },
 };
 
 function allowedRecipeCollections() {
@@ -817,8 +821,8 @@ export function recipeOfItem(item) {
 const RECIPE_SCHEMA = '{"name":"string","collections":"string[]","subjects":"string[]","creators":"string[]","yearFrom":"number?","yearTo":"number?","explain":"string"}';
 const RECIPE_SYSTEM =
   'You build a "recipe" to search free and public-domain audio on archive.org. Allowed collections (use only these): ' +
-  '"78rpm" (old 78 rpm records, 1900-1950s), "netlabels" (free netlabel albums, 2000s+, often electronic), ' +
-  '"etree" (live concert recordings), "oldtimeradio" (old radio shows). subjects: up to 5 short English archive.org ' +
+  '"78rpm" (old 78 rpm records, 1900-1925), "netlabels" (free netlabel albums, 2000s+, often electronic), ' +
+  '"etree" (live concert recordings). subjects: up to 5 short English archive.org ' +
   'subject words (jazz, blues, tango, bolero, classical, electronic, ambient, rock...). creators: up to 3 names. ' +
   'subjects and creators are ALWAYS English archive.org words, whatever the language of the answer. ' +
   'yearFrom and yearTo are optional. explain (only this field) follows the `language` of the request: one or two sentences for the person.';
@@ -1042,7 +1046,6 @@ const STATION_ART = {
   "#1E3A5F": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOQs4rHihiGlgQA0IctwSpUUbUAAAAASUVORK5CYII=",
   "#6B2E1F": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGPI1pPHihiGlgQADNYuAQ3e6esAAAAASUVORK5CYII=",
   "#0F4C4A": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGPg9/HCihiGlgQAD/gpQTHOUPMAAAAASUVORK5CYII=",
-  "#4A2A5E": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGPw0orDihiGlgQAfvQ0gdPq/nIAAAAASUVORK5CYII=",
   "#3E4A1E": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOw85LDihiGlgQAP7gpgVPrJxEAAAAASUVORK5CYII=",
   "#7A4E12": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEUlEQVR4nGOo8hPCihiGlgQAZgM2gVMuf8YAAAAASUVORK5CYII=",
 };
@@ -1090,9 +1093,15 @@ function radioCard(mine, id) {
   return { id, name: s.name, nameEn: s.nameEn, sub: "Radio del día. No se acaba.", subEn: "Radio of the day. It never ends." };
 }
 
+// A saved radio with nothing left to search (its collections are no longer offered) counts as none.
+function savedRadio() {
+  const r = myRadio();
+  return r && cleanRecipe(r.recipe) ? r : null;
+}
+
 // "Tu radio" comes from the saved recipe (no AI here) or the station of the day; "Canciones para ti" from that recipe.
 async function loadHome() {
-  const mine = myRadio();
+  const mine = savedRadio();
   const id = dayStation();
   const recipe = mine ? mine.recipe : id ? STATIONS[id].recipe : null;
   let songs = [];
@@ -1169,7 +1178,7 @@ function songIn(state, ref) {
 
 // The recipe of "Tu radio" for a press: the saved one under a day old, else ClaudIA (only here), else the old one or the day's station.
 async function radioRecipeNow(installed) {
-  const saved = myRadio();
+  const saved = savedRadio();
   if (saved && Date.now() - saved.at < DAY_MS) return { recipe: saved.recipe };
   let toast;
   if (installed && historyList().length) {
@@ -1194,7 +1203,6 @@ const SCREEN_TABS = ["home", "stations", "books", "mine"];
 const BOOK_ROWS = [
   ["books:top", "Audiolibros más escuchados", "Most listened audiobooks"],
   ["books:new", "Audiolibros nuevos", "New audiobooks"],
-  ["radio:top", "Radio antigua", "Old-time radio"],
 ];
 
 async function loadBooks() {

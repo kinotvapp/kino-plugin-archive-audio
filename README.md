@@ -249,7 +249,7 @@ Your AI assistant can also write and check plugins with this kit's MCP server: s
 
 ## Install
 
-In Kino, Ajustes ▸ Plugins, type `kinotvapp/kino-plugin-archive-audio`.
+In Kino (phone: the "Plugins" button on the bottom bar ▸ "Agregar plugins" ▸ "+"; TV: Ajustes ▸ Plugins ▸ "+"), type `kinotvapp/kino-plugin-archive-audio`.
 
 ## License
 

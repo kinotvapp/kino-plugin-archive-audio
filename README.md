@@ -2,7 +2,7 @@
 
 The reference **audio** plugin for [Kino](https://github.com/kinotvapp/kino-light): free music, live concerts and
 audiobooks from the [Internet Archive](https://archive.org), as Kino's `music` and `podcast` items
-(version 2.0.3, SDK `apiVersion` 35, Kino 0.9.94 or newer). One manifest, one JavaScript file, no build step. Read `plugin.js` top to
+(version 2.1.0, SDK `apiVersion` 35, Kino 0.9.94 or newer). One manifest, one JavaScript file, no build step. Read `plugin.js` top to
 bottom: it is written to be copied. The video reference is
 [`kinotvapp/kino-plugin-archive`](https://github.com/kinotvapp/kino-plugin-archive).
 
